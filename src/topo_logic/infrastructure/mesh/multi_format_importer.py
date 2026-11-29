@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Sequence
@@ -19,6 +18,7 @@ from topo_logic.domain.exceptions import (
     UnsupportedFormatError,
 )
 from topo_logic.domain.geometry import GeometryFormat
+from topo_logic.infrastructure.mesh.gmsh_cli_mesher import discover_gmsh_executable
 
 
 class TrimeshSurfaceImporter:
@@ -93,11 +93,11 @@ class GmshStepImporter:
         if not payload.raw_bytes:
             raise InvalidGeometryError("Uploaded STEP file is empty.")
 
-        exe_path = shutil.which(self._executable)
+        exe_path = discover_gmsh_executable(self._executable)
         if exe_path is None:
             raise DomainValidationError(
-                "Gmsh CLI binary was not found on PATH. Install Gmsh CLI to import .STEP/.STP "
-                "CAD models, or export to .STL, .OBJ, or .PLY.",
+                "Gmsh CLI binary was not found on PATH or local tools folder. Install Gmsh CLI "
+                "to import .STEP/.STP CAD models, or export to .STL, .OBJ, or .PLY.",
                 details={"executable": self._executable, "format": "step"},
             )
 
