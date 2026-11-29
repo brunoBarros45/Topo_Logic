@@ -68,7 +68,7 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   manualMin: 0,
   manualMax: 100,
   deformEnabled: true,
-  deformMode: "auto",
+  deformMode: "real",
   visualAmplitudePct: 10,
   deformScale: 10,
   lastAppliedScaleFactor: 1,
@@ -78,7 +78,7 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   clipY: { enabled: false, ratio: 0.5 },
   clipZ: { enabled: false, ratio: 0.5 },
   densityThreshold: 0.5,
-  topOptViewMode: "vti_isosurface",
+  topOptViewMode: "reconstructed_glb",
   probeReading: null,
   drawerOpen: false,
 

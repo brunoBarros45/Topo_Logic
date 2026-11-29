@@ -117,6 +117,11 @@ export const TRANSLATIONS = {
     showDeform: "Mostrar deformación",
     deformAuto: "Auto (Visual)",
     deformReal: "Real (1×)",
+    exaggerateDeform: "Exagerar deformación (solo visual)",
+    exaggerateHint:
+      "En piezas rígidas la deformación real es muy pequeña; activá esto solo si querés ver la dirección de flexión.",
+    resetPartBtn: "Restablecer pieza original",
+    resetShortBtn: "Restablecer",
   },
   en: {
     appName: "Topo_Logic",
@@ -233,6 +238,11 @@ export const TRANSLATIONS = {
     showDeform: "Show deformation",
     deformAuto: "Auto (Visual)",
     deformReal: "Real (1×)",
+    exaggerateDeform: "Exaggerate deformation (visual only)",
+    exaggerateHint:
+      "On stiff parts real deformation is tiny; enable this only to visualize bending direction.",
+    resetPartBtn: "Reset original part",
+    resetShortBtn: "Reset",
   },
 } as const;
 

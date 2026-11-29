@@ -1,4 +1,4 @@
-import { GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
+import { Edges, GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
 import { Canvas, type ThreeEvent, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
@@ -153,11 +153,13 @@ function EngineeringScene({
   resourceKey,
   meshOverlayKey,
   axisConvention,
+  readOnly = false,
 }: {
   viewerId: string;
   resourceKey: string | null;
   meshOverlayKey?: string | null;
   axisConvention: AxisConvention;
+  readOnly?: boolean;
 }) {
   const revision = useSceneResourceRevision(resourceKey);
   const meshOverlayRev = useSceneResourceRevision(meshOverlayKey ?? null);
@@ -192,7 +194,7 @@ function EngineeringScene({
   const lastHoveredSeedRef = useRef<number | null>(null);
   const pointerDownClientRef = useRef<{ x: number; y: number } | null>(null);
 
-  const isPicking = pickingActive || pickIntent !== null;
+  const isPicking = !readOnly && (pickingActive || pickIntent !== null);
 
   useEffect(() => {
     if (!isPicking) {
@@ -280,9 +282,11 @@ function EngineeringScene({
 
   return (
     <>
-      <ambientLight intensity={0.8} />
-      <directionalLight position={[10, 15, 12]} intensity={1.1} />
-      <directionalLight position={[-10, -8, -10]} intensity={0.45} />
+      <hemisphereLight args={["#e2e8f0", "#1e293b", 0.85]} />
+      <ambientLight intensity={0.35} />
+      <directionalLight position={[12, 18, 14]} intensity={0.95} />
+      <directionalLight position={[-12, 6, -10]} intensity={0.45} />
+      <directionalLight position={[0, -10, -12]} intensity={0.25} />
 
       <SceneCameraBridge
         viewerId={viewerId}
@@ -295,22 +299,27 @@ function EngineeringScene({
         {resource && (
           <mesh
             geometry={resource.geometry}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerOut={handlePointerOut}
-            onClick={handleMeshClick}
+            onPointerDown={readOnly ? undefined : handlePointerDown}
+            onPointerMove={readOnly ? undefined : handlePointerMove}
+            onPointerOut={readOnly ? undefined : handlePointerOut}
+            onClick={readOnly ? undefined : handleMeshClick}
           >
             <meshStandardMaterial
-              color="#7b8ea3"
-              metalness={0.32}
-              roughness={0.45}
+              color={readOnly ? "#38bdf8" : "#b8c4d4"}
+              metalness={0.08}
+              roughness={0.62}
               side={THREE.DoubleSide}
+            />
+            <Edges
+              threshold={32}
+              color={readOnly ? "#0c4a6e" : "#1e293b"}
+              raycast={() => null}
             />
           </mesh>
         )}
 
         {/* Optional FEM Volumetric Mesh Wireframe Overlay */}
-        {showMeshOverlay && meshOverlay && (
+        {!readOnly && showMeshOverlay && meshOverlay && (
           <mesh geometry={meshOverlay.geometry}>
             <meshBasicMaterial
               color="#38bdf8"
@@ -324,7 +333,7 @@ function EngineeringScene({
         )}
 
         {/* Live hover preview patch */}
-        {resource && isPicking && hoverTris && hoverTris.length > 0 && (
+        {!readOnly && resource && isPicking && hoverTris && hoverTris.length > 0 && (
           <PatchOverlayMesh
             geometry={resource.geometry}
             triangleIndices={hoverTris}
@@ -334,7 +343,8 @@ function EngineeringScene({
         )}
 
         {/* Persistent face highlights for fixed/load/region patches */}
-        {resource &&
+        {!readOnly &&
+          resource &&
           regions.map((reg) => {
             const meta = patchMetadata[reg.id];
             const tris =
@@ -356,7 +366,7 @@ function EngineeringScene({
           })}
 
         {/* 3D Anchor, Force Arrow & Torque Ring Glyphs */}
-        {resource && (
+        {!readOnly && resource && (
           <LoadGlyphs3D
             regions={regions}
             supports={supports}
@@ -368,7 +378,8 @@ function EngineeringScene({
         )}
 
         {/* Box & Plane glyphs for advanced selectors without patch metadata */}
-        {resource &&
+        {!readOnly &&
+          resource &&
           regions.map((reg) => {
             if (reg.selector.kind === "bounding_box") {
               const [x0, y0, z0] = reg.selector.min_corner;
@@ -442,6 +453,7 @@ export interface R3fSetupViewportProps {
   meshOverlayKey?: string | null;
   axisConvention: AxisConvention;
   statusLabel?: string | null;
+  readOnly?: boolean;
 }
 
 export function R3fSetupViewport({
@@ -450,10 +462,11 @@ export function R3fSetupViewport({
   meshOverlayKey = null,
   axisConvention,
   statusLabel,
+  readOnly = false,
 }: R3fSetupViewportProps) {
   const pickIntent = useStudyBuilderStore((s) => s.pickIntent);
   const pickingActive = useStudyBuilderStore((s) => s.pickingActive);
-  const isPicking = pickingActive || pickIntent !== null;
+  const isPicking = !readOnly && (pickingActive || pickIntent !== null);
 
   return (
     <div
@@ -472,6 +485,7 @@ export function R3fSetupViewport({
           resourceKey={resourceKey}
           meshOverlayKey={meshOverlayKey}
           axisConvention={axisConvention}
+          readOnly={readOnly}
         />
       </Canvas>
 

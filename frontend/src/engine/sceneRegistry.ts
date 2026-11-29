@@ -5,7 +5,10 @@ import vtkXMLPolyDataReader from "@kitware/vtk.js/IO/XML/XMLPolyDataReader";
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  mergeGeometries,
+  toCreasedNormals,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
 import { buildTriangleAdjacency, type TriangleAdjacency } from "@/engine/floodFillPicker";
@@ -51,6 +54,17 @@ type RegistryListener = () => void;
 export interface ResourceHandle {
   key: string;
   revision: number;
+}
+
+export function applyCadCreaseNormals(
+  geometry: THREE.BufferGeometry,
+  creaseAngleDeg = 35,
+): THREE.BufferGeometry {
+  const creased = toCreasedNormals(geometry, THREE.MathUtils.degToRad(creaseAngleDeg));
+  if (creased !== geometry) {
+    geometry.dispose();
+  }
+  return creased;
 }
 
 /**
@@ -163,13 +177,13 @@ export class SceneResourceRegistry {
       }
       merged = combined;
     }
-    return this.registerR3fGeometry(key, merged);
+    return this.registerR3fGeometry(key, applyCadCreaseNormals(merged));
   }
 
   registerStlBuffer(key: string, arrayBuffer: ArrayBuffer): R3fMeshResource {
     const loader = new STLLoader();
     const geometry = loader.parse(arrayBuffer);
-    return this.registerR3fGeometry(key, geometry);
+    return this.registerR3fGeometry(key, applyCadCreaseNormals(geometry));
   }
 
   registerFemVtpBuffer(key: string, arrayBuffer: ArrayBuffer): VtkFemResource {
