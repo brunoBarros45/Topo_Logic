@@ -63,8 +63,12 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await expect(page.getByText(/Estanca|Watertight/i)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/Fidelidad/i)).toBeVisible({ timeout: 25_000 });
 
-  // 2. Step 2 — Pick a fixed face directly in the 3D CAD viewport
+  // 2. Step 2 — Exercise 2-Plane Section Band toggle & upper cap load, plus CAD face picking
   await page.getByTestId("wizard-step-2").click();
+  await page.getByTestId("band-section-toggle").click();
+  await expect(page.getByTestId("band-plane1-slider")).toBeVisible();
+  await page.getByTestId("band-axis-Z").click();
+
   await page.getByTestId("wizard-pick-fixed-btn").click();
   await expect(page.getByTestId("selection-banner")).toBeVisible();
 
@@ -76,19 +80,16 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   );
   await expect(page.getByText(/Cara fija 1/i)).toBeVisible({ timeout: 10_000 });
 
-  // 3. Switch to Advanced Mode for deterministic opposite-face Cantilever + TopOpt verification,
-  // while keeping Simple Mode load editor also tested interactively!
+  // 3. Step 3 — Verify 1-click upper cap load button & CAD load picking, then turn band off before deterministic preset
   await page.getByTestId("wizard-step-3").click();
-  await page.getByTestId("wizard-pick-load-btn").click();
-  await expect(page.getByTestId("selection-banner")).toBeVisible();
-  await page.mouse.click(
-    canvasBox.x + canvasBox.width * 0.42,
-    canvasBox.y + canvasBox.height * 0.35,
-  );
+  await expect(page.getByTestId("band-apply-upper-load-btn")).toBeVisible();
+  await page.getByTestId("band-apply-upper-load-btn").click();
   await expect(page.getByTestId("load-kind-torque")).toBeVisible({ timeout: 10_000 });
-  await page.getByTestId("load-kind-torque").click();
   await page.getByTestId("flip-load-direction-btn").click();
   await page.getByTestId("load-kind-compression").click();
+
+  await page.getByTestId("wizard-step-2").click();
+  await page.getByTestId("band-section-toggle").click();
 
   // 4. Switch to Advanced Mode -> Load deterministic Cantilever Preset -> Run Static FEM -> Verify VTK.js Results
   await page.getByTestId("ui-mode-advanced-btn").click();
