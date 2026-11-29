@@ -97,13 +97,23 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await page.getByTestId("run-study-btn").click();
   await expect(page.getByText("COMPLETED").first()).toBeVisible({ timeout: 25_000 });
 
-  // Verify VTK.js Results & exports in Simple Mode Step 4 as well
+  // Verify VTK.js Results, tab switching persistence (Results -> Setup -> Results), & Simple Mode Step 4
   await page.getByTestId("ui-mode-simple-btn").click();
   await page.getByTestId("wizard-step-4").click();
   await expect(page.getByTestId("wizard-fem-results-card")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
 
-  // 5. Switch back to Advanced Mode -> generate H8 mesh -> Run TopOpt SIMP & verify Recharts + .vti/.stl
+  await page.getByTestId("viewport-mode-setup").click();
+  await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();
+  await page.getByTestId("viewport-mode-results").click();
+  await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
+  const vtkCanvasBox = await page
+    .locator('[data-testid="vtk-viewport-vtk-main"] canvas')
+    .boundingBox();
+  expect(vtkCanvasBox?.width ?? 0).toBeGreaterThan(100);
+  expect(vtkCanvasBox?.height ?? 0).toBeGreaterThan(100);
+
+  // 5. Switch back to Advanced Mode -> generate H8 mesh -> Run TopOpt SIMP & verify Recharts + .vti/.stl + Reset
   await page.getByTestId("ui-mode-advanced-btn").click();
   await page.getByRole("tab", { name: /Modelo|Model/i }).click();
   await page.getByTestId("generate-mesh-btn").click();
@@ -118,6 +128,20 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await expect(page.getByRole("button", { name: /\.vti/i })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByRole("button", { name: /\.stl/i }).first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/iters\)/i)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("r3f-viewport-r3f-reconstructed")).toBeVisible({ timeout: 15_000 });
+
+  // Switch back to VTK .vti view and test Results -> Setup -> Results remount
+  await page.selectOption("#topopt-vmode", "vti_isosurface");
+  await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("viewport-mode-setup").click();
+  await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();
+  await page.getByTestId("viewport-mode-results").click();
+  await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
+
+  // Switch to Simple Mode and test Reset Original Part button
+  await page.getByTestId("ui-mode-simple-btn").click();
+  await page.getByTestId("reset-results-btn").click();
+  await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();
 
   expect(pageErrors).toEqual([]);
 });
