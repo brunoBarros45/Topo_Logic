@@ -160,3 +160,25 @@ class JobRecord:
             created_at=self.created_at,
             updated_at=datetime.now(UTC),
         )
+
+    def with_progress(
+        self,
+        progress: float,
+        message: str | None = None,
+    ) -> JobRecord:
+        """Return an updated JobRecord with refreshed progress/message keeping the same status."""
+        if not math.isfinite(progress):
+            raise DomainValidationError("Job progress must be finite.")
+        clamped = min(1.0, max(0.0, float(progress)))
+        return JobRecord(
+            id=self.id,
+            project_id=self.project_id,
+            study_type=self.study_type,
+            status=self.status,
+            progress=clamped,
+            message=self.message if message is None else message,
+            error_message=self.error_message,
+            result_artifact_key=self.result_artifact_key,
+            created_at=self.created_at,
+            updated_at=datetime.now(UTC),
+        )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -36,11 +38,14 @@ class StaticFemSolver:
         mesh_payload: bytes,
         study: FemStudyConfig,
         cancellation_token: CancellationToken,
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[FemResultSummary, bytes]:
         if cancellation_token.is_cancelled():
             raise JobCancelledError("FEM job cancelled before assembly.")
 
         mesh = deserialize_volume_mesh(mesh_payload)
+        if on_progress is not None:
+            on_progress(0.25, "Resolving boundary conditions and loads...")
         resolved_regions = resolve_regions(mesh, study.regions)
         fixed_dofs, prescribed_vals = extract_dirichlet_dofs(
             mesh, resolved_regions, study.supports
@@ -51,6 +56,8 @@ class StaticFemSolver:
         fixed_mask[fixed_dofs] = True
         free_dofs = np.flatnonzero(~fixed_mask).astype(np.int32)
 
+        if on_progress is not None:
+            on_progress(0.40, "Assembling global stiffness matrix K...")
         k_global = assemble_global_stiffness(mesh, study.material)
         k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
         k_fc = k_global[free_dofs, :][:, fixed_dofs].tocsc()
@@ -74,9 +81,14 @@ class StaticFemSolver:
         if cancellation_token.is_cancelled():
             raise JobCancelledError("FEM job cancelled before linear solve.")
 
+        if on_progress is not None:
+            on_progress(0.60, "Solving linear system K·u = f...")
         u_free_list = solve_reduced_systems(
             k_ff, rhs_list, solver_kind=study.solver_kind
         )
+
+        if on_progress is not None:
+            on_progress(0.82, "Recovering Von Mises stresses and safety factors...")
 
         length_unit = "mm" if study.material.unit_system is UnitSystem.MM_N_MPA else "m"
         stress_unit = "MPa" if study.material.unit_system is UnitSystem.MM_N_MPA else "Pa"

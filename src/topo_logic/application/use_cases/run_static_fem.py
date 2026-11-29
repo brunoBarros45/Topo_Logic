@@ -183,16 +183,24 @@ class RunStaticFemUseCase:
                 message=f"Assembling and solving {len(study.load_cases)} load case(s)...",
             )
 
+            def _report_progress(p: float, msg: str) -> None:
+                self._job_service.update_progress(job_id, progress=p, message=msg)
+
             mesh_bytes = self._storage.read_bytes(mesh_artifact_key)
             raw_summary, fields_bytes = self._fem_solver.run_static_analysis(
                 job_id=job_id,
                 mesh_payload=mesh_bytes,
                 study=study,
                 cancellation_token=token,
+                on_progress=_report_progress,
             )
 
             if token.is_cancelled():
                 raise JobCancelledError("FEM job cancelled after solve.")
+
+            self._job_service.update_progress(
+                job_id, progress=0.94, message="Saving FEM result artifacts..."
+            )
 
             fields_key = f"projects/{project_id}/jobs/{job_id}/fem_fields.npz"
             stored_fields_key = self._storage.save_bytes(fields_key, fields_bytes)
