@@ -106,7 +106,8 @@ export function Step1ModelMaterial() {
       ),
     [meshesQuery.data, activeGeometryId],
   );
-  const activeMesh = meshes.find((m) => m.id === activeMeshId) ?? null;
+  const activeMesh =
+    meshes.find((m) => m.id === activeMeshId && m.geometry_id === activeGeometryId) ?? null;
 
   const runAutoMesh = async (
     geometryId: string,
@@ -119,6 +120,7 @@ export function Step1ModelMaterial() {
         elementType: elType,
         quality,
       });
+      if (useWorkspaceStore.getState().activeGeometryId !== geometryId) return;
       setActiveMeshId(created.id);
       announce(`${t("meshSectionTitle")}: ${created.element_count} ${created.element_type}`);
     } catch {
@@ -129,6 +131,7 @@ export function Step1ModelMaterial() {
           elementType: "H8",
           quality,
         });
+        if (useWorkspaceStore.getState().activeGeometryId !== geometryId) return;
         setActiveMeshId(fallback.id);
       }
     }

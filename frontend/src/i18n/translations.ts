@@ -231,6 +231,8 @@ export const TRANSLATIONS = {
       "Espesor de paredes sólidas exteriores (perímetros). En piezas delgadas, paredes gruesas elevan el peso y la rigidez efectiva aunque el relleno sea bajo.",
     helpMeasureBtn:
       "Activá la regla 3D para hacer clic en dos puntos (A y B) de la pieza y medir su distancia exacta y cuánto cambió (Δd) con la deformación real 1×.",
+    yieldExceededWarn:
+      "⚠ Tensión por encima del límite elástico (SF < 1): en la realidad la pieza cede, pandea o se aplasta plásticamente mucho más que la deformación elástica lineal mostrada.",
   },
   en: {
     appName: "Topo_Logic",
@@ -461,6 +463,8 @@ export const TRANSLATIONS = {
       "Solid outer perimeter wall thickness. On thin/small parts, thicker walls raise effective weight and stiffness even with low infill.",
     helpMeasureBtn:
       "Enable the 3D ruler to click two points (A & B) on the part and measure their exact distance and real 1× deformation change (Δd).",
+    yieldExceededWarn:
+      "⚠ Stress exceeds yield strength (SF < 1): in reality the part yields, buckles, or crushes plastically much more than the linear-elastic displacement shown.",
   },
 } as const;
 
