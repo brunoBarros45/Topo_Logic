@@ -16,6 +16,8 @@ from topo_logic.domain.boundary import (
     RegionSelector,
     SupportBC,
     SupportType,
+    SurfacePatchSelector,
+    TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import (
@@ -35,8 +37,10 @@ from topo_logic.domain.geometry import (
     GeometryAsset,
     GeometryFormat,
     MeshDiagnostics,
+    MeshQuality,
     RepairReport,
     VolumeMeshSummary,
+    recommend_element_size,
 )
 from topo_logic.domain.jobs import (
     ALLOWED_JOB_TRANSITIONS,
@@ -102,6 +106,7 @@ __all__ = [
     "LoadCaseFemSummary",
     "LoadDefinition",
     "MeshDiagnostics",
+    "MeshQuality",
     "NonWatertightMeshError",
     "OptimizerKind",
     "PlaneSelector",
@@ -116,10 +121,12 @@ __all__ = [
     "StudyType",
     "SupportBC",
     "SupportType",
+    "SurfacePatchSelector",
     "TopOptIterationEvent",
     "TopOptResultSummary",
     "TopOptStudyConfig",
     "TopoLogicError",
+    "TorqueLoad",
     "TriangleSetSelector",
     "UnderconstrainedModelError",
     "UnitSystem",
@@ -127,4 +134,5 @@ __all__ = [
     "VolumeMeshSummary",
     "WeightSavingsMetrics",
     "evaluate_scale_guard",
+    "recommend_element_size",
 ]

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.spatial import cKDTree
 
 from topo_logic.domain.boundary import (
     BoundaryRegion,
@@ -16,6 +17,8 @@ from topo_logic.domain.boundary import (
     PlaneSelector,
     PressureLoad,
     SupportBC,
+    SurfacePatchSelector,
+    TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import DomainValidationError, UnderconstrainedModelError
@@ -40,6 +43,18 @@ def resolve_regions(
     tris = mesh.surface_triangles
     has_tris = len(tris) > 0
     tri_centroids = nodes[tris].mean(axis=1) if has_tris else np.empty((0, 3), dtype=np.float64)
+    sample_tree: cKDTree | None = None
+    tri_normals: NDArray[np.float64] = np.empty((0, 3), dtype=np.float64)
+    avg_edge = 0.0
+    if has_tris:
+        v0 = nodes[tris[:, 0]]
+        v1 = nodes[tris[:, 1]]
+        v2 = nodes[tris[:, 2]]
+        cross = np.cross(v1 - v0, v2 - v0)
+        norms = np.linalg.norm(cross, axis=1)
+        safe_norms = np.where(norms > 1e-18, norms, 1.0)
+        tri_normals = cross / safe_norms[:, None]
+        avg_edge = float(np.mean(np.linalg.norm(v1 - v0, axis=1)))
 
     resolved: dict[str, ResolvedRegion] = {}
     for region in regions:
@@ -109,6 +124,36 @@ def resolve_regions(
                 if len(surf_indices) > 0
                 else np.empty(0, dtype=np.int32)
             )
+        elif isinstance(sel, SurfacePatchSelector):
+            if not has_tris:
+                raise DomainValidationError(
+                    f"Region '{region.id}' uses SurfacePatchSelector on a mesh "
+                    "with zero surface triangles.",
+                    details={"region_id": region.id},
+                )
+            pts = np.asarray(sel.sample_points, dtype=np.float64)
+            s_norms = np.asarray(sel.sample_normals, dtype=np.float64)
+            s_norm_len = np.linalg.norm(s_norms, axis=1)
+            s_norms = s_norms / np.where(s_norm_len > 1e-18, s_norm_len, 1.0)[:, None]
+            sample_tree = cKDTree(pts)
+            dists, nearest = sample_tree.query(tri_centroids, workers=1)
+            radius = max(sel.search_radius, 1.35 * avg_edge)
+            close_mask = dists <= radius
+            if np.any(close_mask):
+                dots = np.einsum("ij,ij->i", tri_normals, s_norms[nearest])
+                dot_thresh = 0.15 if mesh.element_type is ElementType.H8 else 0.25
+                aligned_mask = close_mask & (dots >= dot_thresh)
+                chosen_mask = aligned_mask if np.any(aligned_mask) else close_mask
+                surf_indices = np.flatnonzero(chosen_mask).astype(np.int32)
+            else:
+                # Guarantee a deterministic fallback match when mesh is coarser than search_radius
+                surf_indices = np.array([int(np.argmin(dists))], dtype=np.int32)
+            face_source = (
+                mesh.surface_face_nodes[surf_indices]
+                if mesh.surface_face_nodes is not None
+                else tris[surf_indices]
+            )
+            node_indices = np.unique(face_source.ravel()).astype(np.int32)
         else:
             raise DomainValidationError(f"Unsupported selector type in region '{region.id}'.")
 
@@ -177,6 +222,8 @@ def assemble_load_vector(
             _apply_force_load(mesh, region, np.asarray(load.force_vector, dtype=np.float64), f_ext)
         elif isinstance(load, PressureLoad):
             _apply_pressure_load(mesh, region, load.magnitude, f_ext)
+        elif isinstance(load, TorqueLoad):
+            _apply_torque_load(mesh, region, load, f_ext)
         else:
             raise DomainValidationError(
                 f"Unsupported load definition in load case '{load_case.id}'."
@@ -288,3 +335,73 @@ def _apply_pressure_load(
             np.add.at(f_ext, 3 * node_groups[:, col], per_node_force[:, 0])
             np.add.at(f_ext, 3 * node_groups[:, col] + 1, per_node_force[:, 1])
             np.add.at(f_ext, 3 * node_groups[:, col] + 2, per_node_force[:, 2])
+
+
+def _apply_torque_load(
+    mesh: VolumeMeshData,
+    region: ResolvedRegion,
+    load: TorqueLoad,
+    f_ext: NDArray[np.float64],
+) -> None:
+    """Apply pure torsional couple T using tributary area-weighted tangential nodal forces."""
+    patches = _extract_consistent_face_patches(mesh, region.surface_triangle_indices)
+    if not patches:
+        raise DomainValidationError(
+            f"TorqueLoad on region '{region.region_id}' requires exterior surface triangles.",
+            details={"region_id": region.region_id},
+        )
+
+    nodal_weights: dict[int, float] = {}
+    net_area_vec = np.zeros(3, dtype=np.float64)
+    for node_groups, area_vecs in patches:
+        areas = np.linalg.norm(area_vecs, axis=1)
+        net_area_vec += np.sum(area_vecs, axis=0)
+        share = areas / float(node_groups.shape[1])
+        for col in range(node_groups.shape[1]):
+            col_nodes = node_groups[:, col]
+            for idx_pos in range(len(col_nodes)):
+                nid = int(col_nodes[idx_pos])
+                nodal_weights[nid] = nodal_weights.get(nid, 0.0) + float(share[idx_pos])
+
+    node_ids = np.array(sorted(nodal_weights.keys()), dtype=np.int32)
+    weights = np.array([nodal_weights[int(nid)] for nid in node_ids], dtype=np.float64)
+    total_w = float(np.sum(weights))
+    if len(node_ids) < 2 or total_w <= 0.0:
+        raise DomainValidationError(
+            f"TorqueLoad on region '{region.region_id}' requires non-degenerate surface area.",
+            details={"region_id": region.region_id},
+        )
+
+    pts = mesh.nodes[node_ids]
+    centroid = (
+        np.asarray(load.origin, dtype=np.float64)
+        if load.origin is not None
+        else np.sum(pts * weights[:, None], axis=0) / total_w
+    )
+
+    raw_axis = np.asarray(load.axis, dtype=np.float64) if load.axis is not None else net_area_vec
+    axis_norm = float(np.linalg.norm(raw_axis))
+    if axis_norm <= 1e-18:
+        raise DomainValidationError(
+            f"Could not infer rotation axis for TorqueLoad on region '{region.region_id}'. "
+            "Specify torque axis explicitly.",
+            details={"region_id": region.region_id},
+        )
+    a_hat = raw_axis / axis_norm
+
+    rel = pts - centroid[None, :]
+    radial = rel - np.outer(rel @ a_hat, a_hat)
+    tangential = np.cross(a_hat[None, :], radial)
+    r_sq = np.einsum("ij,ij->i", radial, radial)
+    denom = float(np.sum(weights * r_sq))
+    if denom <= 1e-18:
+        raise DomainValidationError(
+            f"TorqueLoad on region '{region.region_id}' has zero polar moment of inertia "
+            "about the rotation axis.",
+            details={"region_id": region.region_id},
+        )
+
+    nodal_forces = (load.torque_magnitude / denom) * weights[:, None] * tangential
+    np.add.at(f_ext, 3 * node_ids, nodal_forces[:, 0])
+    np.add.at(f_ext, 3 * node_ids + 1, nodal_forces[:, 1])
+    np.add.at(f_ext, 3 * node_ids + 2, nodal_forces[:, 2])
