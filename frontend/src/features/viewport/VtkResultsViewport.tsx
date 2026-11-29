@@ -375,7 +375,12 @@ export function VtkResultsViewport({
       if (deformMode === "real") {
         targetFactor = 1;
       } else if (deformMode === "auto") {
-        targetFactor = computeAutoDeformFactor(rt.bounds, maxDispRange, visualAmplitudePct);
+        const autoFactor = computeAutoDeformFactor(
+          rt.bounds,
+          maxDispRange,
+          visualAmplitudePct,
+        );
+        targetFactor = Math.max(1 + visualAmplitudePct * 0.2, autoFactor);
       } else {
         targetFactor = deformScale;
       }

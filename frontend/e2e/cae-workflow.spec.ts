@@ -112,7 +112,7 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await expect(page.getByTestId("wizard-fem-results-card")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
 
-  // Verify wireframe toggle starts OFF cleanly and toggles cleanly on/off
+  // Verify wireframe toggle starts OFF cleanly and unified Real (1x) -> Exaggerate slider is visible
   const wireframeSwitch = page.getByTestId("toggle-ghost-wireframe");
   await expect(wireframeSwitch).toBeVisible();
   await expect(wireframeSwitch).toHaveAttribute("aria-checked", "false");
@@ -120,6 +120,9 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await expect(wireframeSwitch).toHaveAttribute("aria-checked", "true");
   await wireframeSwitch.click();
   await expect(wireframeSwitch).toHaveAttribute("aria-checked", "false");
+
+  await expect(page.getByTestId("deform-real-btn")).toBeVisible();
+  await expect(page.getByTestId("deform-exaggeration-slider")).toBeVisible();
 
   await page.getByTestId("viewport-mode-setup").click();
   await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();

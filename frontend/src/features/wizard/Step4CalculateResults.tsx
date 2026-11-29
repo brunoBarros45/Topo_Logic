@@ -105,7 +105,6 @@ export function Step4CalculateResults() {
 
   const deformSwId = useId();
   const ghostSwId = useId();
-  const exaggerateSwId = useId();
   const rotationalSwId = useId();
   const animSwId = useId();
 
@@ -541,39 +540,53 @@ export function Step4CalculateResults() {
 
             {pp.deformEnabled && (
               <>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1">
-                    <Label htmlFor={exaggerateSwId} className="mb-0">
-                      {t("exaggerateDeform")}
-                    </Label>
-                    <HelpTip topic={t("exaggerateDeform")} text={t("helpExaggerateDeform")} />
-                  </div>
-                  <Switch
-                    id={exaggerateSwId}
-                    checked={pp.deformMode === "auto"}
-                    onCheckedChange={(on) => pp.setDeformMode(on ? "auto" : "real")}
-                  />
-                </div>
-                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  {t("exaggerateHint")}
-                </p>
-
-                {pp.deformMode === "auto" && (
-                  <div>
-                    <div className="flex justify-between mb-0.5 text-[var(--text-muted)]">
-                      <span>Amplitud visual:</span>
-                      <span className="font-mono-tech">{pp.visualAmplitudePct}%</span>
+                <div className="space-y-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <span>{t("deformScale")}:</span>
+                      <HelpTip topic={t("deformScale")} text={t("helpExaggerateDeform")} />
                     </div>
-                    <Slider
-                      min={0}
-                      max={25}
-                      step={1}
-                      value={[pp.visualAmplitudePct]}
-                      onValueChange={([v]) => pp.setVisualAmplitudePct(v)}
-                      aria-label="Visual deformation amplitude"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      {pp.deformMode !== "real" && (
+                        <span className="font-mono-tech text-[10px] text-amber-300">
+                          ×{pp.lastAppliedScaleFactor.toFixed(1)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => pp.setDeformMode("real")}
+                        data-testid="deform-real-btn"
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                          pp.deformMode === "real"
+                            ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {t("deformReal")}
+                      </button>
+                    </div>
                   </div>
-                )}
+                  <Slider
+                    min={0}
+                    max={25}
+                    step={1}
+                    value={[pp.deformMode === "real" ? 0 : Math.max(1, pp.visualAmplitudePct)]}
+                    onValueChange={([v]) => {
+                      if (v <= 0) {
+                        pp.setDeformMode("real");
+                      } else {
+                        pp.setVisualAmplitudePct(v);
+                        pp.setDeformMode("auto");
+                      }
+                    }}
+                    aria-label={t("deformScale")}
+                    data-testid="deform-exaggeration-slider"
+                  />
+                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
+                    <span>{t("deformReal")}</span>
+                    <span>Exagerada →</span>
+                  </div>
+                </div>
 
                 {pp.activeTorsionAxis !== null && (
                   <div className="flex items-center justify-between gap-2">
