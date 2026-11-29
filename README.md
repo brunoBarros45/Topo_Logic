@@ -4,7 +4,9 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/)
 [![Architecture: Hexagonal](https://img.shields.io/badge/Architecture-Hexagonal%20%2F%20Clean-2ea44f.svg)](./docs/arquitectura.md)
 
-**`Topo_Logic`** is an open-source (**MIT**) computational mechanics platform for **3D Finite Element Analysis (FEM)** and **3D Topology Optimization**, architected as a decoupled **Python core engine + FastAPI backend** serving multiple clients (a future Web 3D CAE Viewport, CLI workflows, and a planned **Autodesk Fusion 360 Add-In**).
+**`Topo_Logic`** is an open-source (**MIT**) computational mechanics platform for **3D Finite Element Analysis (FEM)** and **3D Topology Optimization**, architected as a decoupled **Python core engine + FastAPI backend** serving multiple clients (a Web 3D CAE Viewport, CLI workflows, and a planned **Autodesk Fusion 360 Add-In**).
+
+> *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
 > **Current Status:** **Phase 4.5 Complete (`v0.5.0-alpha`)** — Intuitive 4-step **Simple Mode** wizard + **Advanced Mode** toggle, conformal **Gmsh CLI (`C3D10`/`C3D4`)** + scale-invariant **`VoxelH8Mesher`** (`2V/A` sizing, `2×2×2` supersampling, 6-connectivity cleanup), **Compression / Tension / Shear / Torque (`TorqueLoad`)** with `kg` & `N·m` inputs + 3D glyphs, CAD **`SurfacePatchSelector`**, **2-Plane Section Band** + **Rodrigues Rotational Torsion Warp**, **5–10× faster warm-started `pyamg` PCG TopOpt**, 1-click FEM re-validation of optimized parts, and clean ephemeral sessions. Phase 5 (Fusion 360 Add-In & Cloud Adapters) is next.
 
@@ -77,36 +79,94 @@ flowchart TB
 - **Client-Agnostic Boundary Conditions & Multi-Loadcase Domain**:
   - `TriangleSetSelector` (Web viewport BVH dihedral flood-fill), `PlaneSelector` & `BoundingBoxSelector` (CLI & analytical benchmarks), and `CadFaceTagSelector` (`.STEP` & Fusion 360 B-Rep faces).
   - Supports multiple weighted `LoadCase` definitions and non-design solid/void `DesignZone` tags.
-- **3D FEM, SIMP Topology Optimization & Dual Web CAE Viewport (`v0.2.0a0`–`v0.4.0a0` Operational)**:
+- **3D FEM, SIMP Topology Optimization & Dual Web CAE Viewport (`v0.2.0-alpha`–`v0.5.0-alpha` Operational)**:
   - Isotropic material library (`GET /api/v1/materials`: `Steel AISI 1020`, `Aluminum 6061-T6`, `Titanium Ti-6Al-4V`, `PLA`, `PETG`) with automatic unit conversion.
-  - 3D Linear Static FEM (`H8`, `C3D4`, `C3D10`) with Direct (`splu`) & `pyamg` PCG solvers, Von Mises / safety factor / equilibrium checks, and binary `.vtp`, `.vtu`, and `Float32` fields.
-  - 3D SIMP Topology Optimization supporting **Optimality Criteria (OC)** compliance minimization and MIT-licensed **MMA + P-norm Von Mises stress-constrained** optimization, sparse `cKDTree` cone + Heaviside filtering, unit-consistent `WeightSavingsMetrics` (`g`, `kg`, `%`), live `topopt.iteration` WebSocket streaming + persisted history, `.vti` 3D density grids, `.vtu`, `.glb`, and watertight Marching Cubes + Taubin `.STL` reconstruction.
-  - Decoupled **Web CAE Frontend** (`frontend/`, managed with `pnpm`): React 19, TypeScript, Tailwind CSS v4, shadcn/ui, React Three Fiber + `three-mesh-bvh`, VTK.js (`vtkWarpVector`, XYZ clipping, point probe, `vtkImageMarchingCubes`), Zustand UI metadata stores + off-React `SceneResourceRegistry`, TanStack Query, and Recharts live/comparative convergence plots.
+  - 3D Linear Static FEM (`H8`, `C3D4`, `C3D10`) with Direct (`splu`) & warm-started `pyamg` PCG solvers, `TorqueLoad`, `SurfacePatchSelector`, 2-Plane `SectionBandConfig`, Von Mises / safety factor / equilibrium checks, one-click FEM validation of optimized parts, and binary `.vtp`, `.vtu`, and `Float32` fields.
+  - 3D SIMP Topology Optimization supporting **Optimality Criteria (OC)** compliance minimization and MIT-licensed **MMA + P-norm Von Mises stress-constrained** optimization, sparse `cKDTree` cone + Heaviside filtering, unit-consistent `WeightSavingsMetrics` (`g`, `kg`, `%`), live `topopt.iteration` WebSocket streaming, `.vti` 3D density grids, `.vtu`, `.glb`, and watertight Marching Cubes + Taubin `.STL` reconstruction.
+  - Decoupled **Web CAE Frontend** (`frontend/`, managed with `pnpm`): React 19, TypeScript, Tailwind CSS v4, shadcn/ui, 4-step **Simple Mode** wizard + **Advanced Mode** toggle, React Three Fiber + `three-mesh-bvh`, VTK.js (`vtkWarpVector` + Rodrigues rotational torsion warp, XYZ clipping, point probe, `vtkImageMarchingCubes`), Zustand UI metadata stores + off-React `SceneResourceRegistry`, TanStack Query, Recharts live TopOpt convergence plots, and clean ephemeral session startup.
+
+---
+
+## Prerequisites & External Dependencies
+
+Before installing and running `Topo_Logic` locally, ensure the following tools are available:
+
+| Dependency | Version / Role | Required? | Notes |
+| :--- | :--- | :--- | :--- |
+| **Python** | `3.11` or `3.12` (recommended) | **Required** | Powers the FEM/TopOpt core, FastAPI backend, and CLI |
+| **Node.js & `pnpm`** | Node `20+`, `pnpm` (`10+` / `12`) | **Required (Web UI)** | Enable `pnpm` via `corepack enable` or `npm install -g pnpm` |
+| **WebGL 2 Browser** | Chrome, Edge, or Firefox | **Required (Web UI)** | Used by Three.js / React Three Fiber and VTK.js 3D viewports |
+| **Gmsh CLI** | External binary (`gmsh` / `gmsh.exe`) | **Optional (Recommended)** | Enables smooth conformal **`C3D10` / `C3D4`** tetrahedral meshes (great for small/curved parts) and **`.STEP` / `.STP`** CAD import. Without Gmsh, `.STL`/`.OBJ`/`.PLY` + **`H8` voxel meshes** still work out of the box |
+| **Playwright Chromium** | Browser runtime for E2E tests | **Optional (Tests only)** | Install once with `pnpm exec playwright install chromium` before `pnpm run test:e2e` |
+
+### Installing External `Gmsh` CLI (Optional, Recommended)
+
+`Topo_Logic` invokes `Gmsh` strictly as an **external CLI subprocess** (preserving core MIT licensing) and automatically discovers it in this order:
+1. Explicit environment variable: `TOPO_GMSH_PATH=/path/to/gmsh`
+2. System `PATH` (`gmsh` or `gmsh.exe`)
+3. Standard OS locations:
+   - **Windows**: `%LOCALAPPDATA%\Topo_Logic\tools\gmsh\gmsh.exe` or `C:\Program Files\Gmsh\gmsh.exe` (download the standalone zip from [gmsh.info](https://gmsh.info/) and extract `gmsh.exe` into either folder)
+   - **Linux (Debian/Ubuntu)**: `sudo apt install gmsh` (`/usr/bin/gmsh`)
+   - **macOS (Homebrew)**: `brew install gmsh` (`/usr/local/bin/gmsh` or `/opt/homebrew/bin/gmsh`)
+
+Verify detection anytime with `GET /api/v1/health` (`"gmsh_available": true`).
 
 ---
 
 ## Quickstart (Local Development)
 
-### 1. Create a Virtual Environment & Install (Python 3.11+)
+### 1. Create a Virtual Environment & Install Backend (Python 3.11+)
 
+**Windows (PowerShell):**
 ```powershell
-# Using Python 3.12
-python3.12 -m venv .venv
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\pip.exe install -e ".[dev]"
 ```
 
+**Linux / macOS:**
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/pip install -e ".[dev]"
+```
+
+*(Optionally install `.[topopt,dev]` if you want optional `scikit-fem` extras alongside `pyamg` and `scikit-image`.)*
+
 ### 2. Inspect CLI & Start the Backend API
 
+**Windows (PowerShell):**
 ```powershell
 .\.venv\Scripts\topo-logic.exe info
 .\.venv\Scripts\topo-logic.exe serve --host 127.0.0.1 --port 8000
 ```
 
-Interactive OpenAPI / Swagger documentation is available at `http://127.0.0.1:8000/docs`.
+**Linux / macOS:**
+```bash
+.venv/bin/topo-logic info
+.venv/bin/topo-logic serve --host 127.0.0.1 --port 8000
+```
+
+- By default, `topo-logic serve` **clears previous SQLite data & artifacts on startup** so every launch begins with a clean workspace (zero preloaded parts or stale simulation history). Pass `--persist-data` if you explicitly want to keep data across server restarts, or `--data-dir <path>` to customize storage.
+- Interactive OpenAPI / Swagger documentation is available at `http://127.0.0.1:8000/docs`.
+
+#### Useful Environment Variables
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `TOPO_GMSH_PATH` | *(auto-discovered)* | Full path to external `gmsh` / `gmsh.exe` CLI binary |
+| `TOPO_LOGIC_DATA_DIR` | `.topo_logic_data` | Directory for SQLite database and generated mesh/result artifacts |
+| `TOPO_LOGIC_HOST` | `127.0.0.1` | API bind host |
+| `TOPO_LOGIC_PORT` | `8000` | API bind port |
+| `TOPO_LOGIC_MAX_WORKERS` | `2` | Background simulation worker threads |
+| `TOPO_LOGIC_MAX_UPLOAD_MB` | `100` | Maximum 3D file upload size in MB |
 
 ### 3. Run the Web CAE Frontend (`pnpm`)
 
 ```powershell
+# Enable pnpm via Node Corepack if not installed globally:
+# corepack enable
+
 cd frontend
 pnpm install --frozen-lockfile
 pnpm run dev
@@ -117,17 +177,19 @@ Vite serves the Web CAE app at `http://127.0.0.1:5173` and proxies `/api` and `/
 ### 4. Run Quality Checks & Tests
 
 ```powershell
-# Backend
-.\.venv\Scripts\pytest.exe -v
-.\.venv\Scripts\mypy.exe src/topo_logic
+# Backend (Windows paths; use .venv/bin/... on Linux/macOS)
 .\.venv\Scripts\ruff.exe check src tests
+.\.venv\Scripts\mypy.exe src/topo_logic
+.\.venv\Scripts\pytest.exe -v
 
 # Frontend (inside frontend/)
 pnpm run typecheck
 pnpm run lint
 pnpm run test
 pnpm run build
-# Full browser E2E (playwright.config.ts starts/stops backend + Vite automatically)
+
+# One-time Chromium install for browser E2E, then run E2E (starts backend + Vite automatically)
+pnpm exec playwright install chromium
 pnpm run test:e2e
 ```
 
