@@ -1,4 +1,5 @@
 import "@kitware/vtk.js/Rendering/Profiles/Geometry";
+import vtkPoints from "@kitware/vtk.js/Common/Core/Points";
 import vtkPlane from "@kitware/vtk.js/Common/DataModel/Plane";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkImageMarchingCubes from "@kitware/vtk.js/Filters/General/ImageMarchingCubes";
@@ -10,6 +11,7 @@ import vtkGenericRenderWindow from "@kitware/vtk.js/Rendering/Misc/GenericRender
 import { useEffect, useRef } from "react";
 
 import { useSceneResourceRevision } from "@/api/queries";
+import type { AxisConvention } from "@/api/types";
 import {
   publishCameraPose,
   subscribeCameraPose,
@@ -23,6 +25,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 export interface VtkResultsViewportProps {
   viewerId?: string;
   resourceKey: string | null;
+  axisConvention?: AxisConvention;
   unitLabel: string;
   statusLabel?: string | null;
 }
@@ -37,6 +40,7 @@ interface VtkRuntime {
   marchingCubes: ReturnType<typeof vtkImageMarchingCubes.newInstance>;
   picker: ReturnType<typeof vtkPointPicker.newInstance>;
   warpedPoly: ReturnType<typeof vtkPolyData.newInstance>;
+  warpedPoints: ReturnType<typeof vtkPoints.newInstance>;
   planeX: ReturnType<typeof vtkPlane.newInstance>;
   planeY: ReturnType<typeof vtkPlane.newInstance>;
   planeZ: ReturnType<typeof vtkPlane.newInstance>;
@@ -44,9 +48,27 @@ interface VtkRuntime {
   bounds: [number, number, number, number, number, number];
 }
 
+export function computeAutoDeformFactor(
+  bounds: readonly [number, number, number, number, number, number],
+  maxDisplacement: number,
+  amplitudePct: number,
+): number {
+  const diag = Math.hypot(
+    bounds[1] - bounds[0],
+    bounds[3] - bounds[2],
+    bounds[5] - bounds[4],
+  );
+  if (!Number.isFinite(diag) || diag <= 0) return 0;
+  if (!Number.isFinite(maxDisplacement) || maxDisplacement <= 1e-12) return 0;
+  const targetDisp = (Math.max(0, amplitudePct) / 100) * diag;
+  const factor = targetDisp / maxDisplacement;
+  return Number.isFinite(factor) ? factor : 0;
+}
+
 export function VtkResultsViewport({
   viewerId = "vtk-main",
   resourceKey,
+  axisConvention = "Z_up",
   unitLabel,
   statusLabel,
 }: VtkResultsViewportProps) {
@@ -64,6 +86,9 @@ export function VtkResultsViewport({
     autoRange,
     manualMin,
     manualMax,
+    deformEnabled,
+    deformMode,
+    visualAmplitudePct,
     deformScale,
     animateDeform,
     showGhostWireframe,
@@ -71,10 +96,10 @@ export function VtkResultsViewport({
     clipY,
     clipZ,
     densityThreshold,
+    setLastAppliedScaleFactor,
     setProbeReading,
   } = usePostProcessStore();
 
-  // Mount generic render window and clean up explicitly on unmount
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -100,7 +125,7 @@ export function VtkResultsViewport({
     const ghostActor = vtkActor.newInstance();
     ghostActor.setMapper(ghostMapper);
     ghostActor.getProperty().setRepresentationToWireframe();
-    ghostActor.getProperty().setOpacity(0.18);
+    ghostActor.getProperty().setOpacity(0.2);
     ghostActor.getProperty().setColor(0.55, 0.65, 0.78);
     ghostActor.setVisibility(false);
 
@@ -115,6 +140,9 @@ export function VtkResultsViewport({
     picker.addPickList(actor);
 
     const warpedPoly = vtkPolyData.newInstance();
+    const warpedPoints = vtkPoints.newInstance();
+    warpedPoly.setPoints(warpedPoints);
+
     const planeX = vtkPlane.newInstance({ normal: [-1, 0, 0], origin: [0, 0, 0] });
     const planeY = vtkPlane.newInstance({ normal: [0, -1, 0], origin: [0, 0, 0] });
     const planeZ = vtkPlane.newInstance({ normal: [0, 0, -1], origin: [0, 0, 0] });
@@ -133,6 +161,7 @@ export function VtkResultsViewport({
       marchingCubes,
       picker,
       warpedPoly,
+      warpedPoints,
       planeX,
       planeY,
       planeZ,
@@ -170,6 +199,7 @@ export function VtkResultsViewport({
       planeX.delete();
       planeY.delete();
       planeZ.delete();
+      warpedPoints.delete();
       warpedPoly.delete();
       picker.delete();
       marchingCubes.delete();
@@ -183,7 +213,6 @@ export function VtkResultsViewport({
     };
   }, [viewerId]);
 
-  // Camera sync subscriber
   useEffect(() => {
     if (!cameraSyncEnabled) return;
     return subscribeCameraPose(viewerId, (pose: CameraPose) => {
@@ -199,7 +228,6 @@ export function VtkResultsViewport({
     });
   }, [viewerId, cameraSyncEnabled]);
 
-  // Attach dataset + scalar field + LUT + ghost wireframe + clipping planes
   useEffect(() => {
     const rt = runtimeRef.current;
     if (!rt) return;
@@ -216,7 +244,9 @@ export function VtkResultsViewport({
     rt.actor.setVisibility(true);
 
     if (resource.kind === "vtk-fem") {
+      // Detach warpedPoly from resource.polyData points so ghost wireframe stays immutable
       rt.warpedPoly.shallowCopy(resource.polyData);
+      rt.warpedPoly.setPoints(rt.warpedPoints);
       if (
         !rt.warpedPointsBuf ||
         rt.warpedPointsBuf.length !== resource.basePoints.length
@@ -224,7 +254,8 @@ export function VtkResultsViewport({
         rt.warpedPointsBuf = new Float32Array(resource.basePoints.length);
       }
       rt.warpedPointsBuf.set(resource.basePoints);
-      rt.warpedPoly.getPoints().setData(rt.warpedPointsBuf, 3);
+      rt.warpedPoints.setData(rt.warpedPointsBuf, 3);
+      rt.warpedPoints.modified();
 
       const pd = rt.warpedPoly.getPointData();
       const chosen =
@@ -258,7 +289,6 @@ export function VtkResultsViewport({
       rt.bounds = resource.bounds;
     }
 
-    // Apply clipping planes
     rt.mapper.removeAllClippingPlanes();
     const [xmin, xmax, ymin, ymax, zmin, zmax] = rt.bounds;
     if (clipX.enabled) {
@@ -276,12 +306,27 @@ export function VtkResultsViewport({
 
     if (framedKeyRef.current !== `${resource.key}:${revision}`) {
       framedKeyRef.current = `${resource.key}:${revision}`;
+      const cx = 0.5 * (xmin + xmax);
+      const cy = 0.5 * (ymin + ymax);
+      const cz = 0.5 * (zmin + zmax);
+      const diag = Math.max(Math.hypot(xmax - xmin, ymax - ymin, zmax - zmin), 1e-3);
+      const cam = renderer.getActiveCamera();
+      cam.setFocalPoint(cx, cy, cz);
+      if (axisConvention === "Z_up") {
+        cam.setPosition(cx + 1.4 * diag, cy - 1.4 * diag, cz + 0.9 * diag);
+        cam.setViewUp(0, 0, 1);
+      } else {
+        cam.setPosition(cx + 1.4 * diag, cy + 0.9 * diag, cz + 1.4 * diag);
+        cam.setViewUp(0, 1, 0);
+      }
       renderer.resetCamera();
+      renderer.resetCameraClippingRange();
     }
     rw.render();
   }, [
     resource,
     revision,
+    axisConvention,
     scalarField,
     colormap,
     autoRange,
@@ -294,25 +339,39 @@ export function VtkResultsViewport({
     densityThreshold,
   ]);
 
-  // Zero-allocation Float32 deformation warp + optional animation loop
   useEffect(() => {
     const rt = runtimeRef.current;
     if (!rt || !resource || resource.kind !== "vtk-fem") return;
-    const { basePoints, displacement } = resource;
+    const { basePoints, displacement, fieldRanges } = resource;
     const buf = rt.warpedPointsBuf;
     if (!buf || !displacement) return;
+
+    const maxDispRange = fieldRanges.displacement_magnitude?.[1] ?? 0;
+    let targetFactor = 0;
+    if (deformEnabled) {
+      if (deformMode === "real") {
+        targetFactor = 1;
+      } else if (deformMode === "auto") {
+        targetFactor = computeAutoDeformFactor(rt.bounds, maxDispRange, visualAmplitudePct);
+      } else {
+        targetFactor = deformScale;
+      }
+    }
+    setLastAppliedScaleFactor(targetFactor);
 
     const applyScale = (factor: number) => {
       for (let i = 0; i < buf.length; i++) {
         buf[i] = basePoints[i] + factor * displacement[i];
       }
-      rt.warpedPoly.getPoints().modified();
+      rt.warpedPoints.setData(buf, 3);
+      rt.warpedPoints.modified();
       rt.warpedPoly.modified();
+      rt.grw.getRenderer().resetCameraClippingRange();
       rt.grw.getRenderWindow().render();
     };
 
-    if (!animateDeform) {
-      applyScale(deformScale);
+    if (!animateDeform || !deformEnabled || targetFactor === 0) {
+      applyScale(targetFactor);
       return;
     }
 
@@ -320,15 +379,23 @@ export function VtkResultsViewport({
     const t0 = performance.now();
     const tick = (now: number) => {
       const elapsed = (now - t0) * 0.004;
-      const factor = deformScale * 0.5 * (1 - Math.cos(elapsed));
+      const factor = targetFactor * 0.5 * (1 - Math.cos(elapsed));
       applyScale(factor);
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [resource, revision, deformScale, animateDeform]);
+  }, [
+    resource,
+    revision,
+    deformEnabled,
+    deformMode,
+    visualAmplitudePct,
+    deformScale,
+    animateDeform,
+    setLastAppliedScaleFactor,
+  ]);
 
-  // Point-probe on click (ignoring drags)
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {

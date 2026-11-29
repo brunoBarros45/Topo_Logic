@@ -1,0 +1,226 @@
+import { useMemo } from "react";
+import * as THREE from "three";
+
+import { normalizeVec3 } from "@/engine/unitConversions";
+import type { LoadCaseSchema, SupportBCSchema } from "@/api/types";
+import type {
+  PatchVisualMetadata,
+  RegionWithColor,
+  SimpleLoadConfig,
+} from "@/stores/studyBuilderStore";
+
+export interface LoadGlyphs3DProps {
+  regions: RegionWithColor[];
+  supports: SupportBCSchema[];
+  loadCases: LoadCaseSchema[];
+  patchMetadata: Record<string, PatchVisualMetadata>;
+  simpleLoads: Record<string, SimpleLoadConfig>;
+  modelRadius: number;
+}
+
+function quatFromUpTo(dir: readonly [number, number, number]): THREE.Quaternion {
+  const [dx, dy, dz] = normalizeVec3(dir, [0, 0, 1]);
+  const q = new THREE.Quaternion();
+  q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz));
+  return q;
+}
+
+function ForceArrowGlyph({
+  origin,
+  direction,
+  scale,
+  color,
+  inward,
+}: {
+  origin: [number, number, number];
+  direction: [number, number, number];
+  scale: number;
+  color: string;
+  inward: boolean;
+}) {
+  const dir = useMemo(() => normalizeVec3(direction, [0, 0, -1]), [direction]);
+  const quat = useMemo(() => quatFromUpTo(dir), [dir]);
+  const shaftLen = scale * 0.9;
+  const headLen = scale * 0.35;
+  const totalLen = shaftLen + headLen;
+
+  // If inward (e.g. compression), tip touches face centroid; otherwise base starts at centroid
+  const groupPos: [number, number, number] = inward
+    ? [
+        origin[0] - dir[0] * totalLen,
+        origin[1] - dir[1] * totalLen,
+        origin[2] - dir[2] * totalLen,
+      ]
+    : origin;
+
+  return (
+    <group position={groupPos} quaternion={quat}>
+      <mesh position={[0, shaftLen * 0.5, 0]}>
+        <cylinderGeometry args={[scale * 0.055, scale * 0.055, shaftLen, 12]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} />
+      </mesh>
+      <mesh position={[0, shaftLen + headLen * 0.5, 0]}>
+        <coneGeometry args={[scale * 0.14, headLen, 16]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.35} />
+      </mesh>
+    </group>
+  );
+}
+
+function TorqueRingGlyph({
+  origin,
+  axis,
+  radius,
+  clockwiseSign,
+}: {
+  origin: [number, number, number];
+  axis: [number, number, number];
+  radius: number;
+  clockwiseSign: number;
+}) {
+  const quat = useMemo(() => {
+    const [ax, ay, az] = normalizeVec3(axis, [0, 0, 1]);
+    const q = new THREE.Quaternion();
+    q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(ax, ay, az));
+    return q;
+  }, [axis]);
+
+  const r = Math.max(radius, 0.5);
+  const tube = r * 0.07;
+  const coneDir = useMemo<[number, number, number]>(
+    () => (clockwiseSign >= 0 ? [0, 1, 0] : [0, -1, 0]),
+    [clockwiseSign],
+  );
+  const headQuat = useMemo(() => quatFromUpTo(coneDir), [coneDir]);
+  const oppHeadQuat = useMemo(
+    () => quatFromUpTo([-coneDir[0], -coneDir[1], -coneDir[2]]),
+    [coneDir],
+  );
+
+  return (
+    <group position={origin} quaternion={quat}>
+      <mesh rotation={[0, 0, 0]}>
+        <torusGeometry args={[r, tube, 12, 36, Math.PI * 1.55]} />
+        <meshStandardMaterial color="#a855f7" emissive="#a855f7" emissiveIntensity={0.35} />
+      </mesh>
+      <mesh position={[r, 0, 0]} quaternion={headQuat}>
+        <coneGeometry args={[tube * 2.4, tube * 6.0, 14]} />
+        <meshStandardMaterial color="#c084fc" emissive="#a855f7" emissiveIntensity={0.4} />
+      </mesh>
+      <mesh position={[-r, 0, 0]} quaternion={oppHeadQuat}>
+        <coneGeometry args={[tube * 2.4, tube * 6.0, 14]} />
+        <meshStandardMaterial color="#c084fc" emissive="#a855f7" emissiveIntensity={0.4} />
+      </mesh>
+    </group>
+  );
+}
+
+export function LoadGlyphs3D({
+  regions,
+  supports,
+  loadCases,
+  patchMetadata,
+  simpleLoads,
+  modelRadius,
+}: LoadGlyphs3DProps) {
+  const arrowScale = Math.max(modelRadius * 0.34, 0.8);
+
+  return (
+    <group>
+      {/* Green anchor cones on fixed supports */}
+      {supports.map((sup, i) => {
+        const meta = patchMetadata[sup.region_id];
+        if (!meta) return null;
+        const [nx, ny, nz] = normalizeVec3(meta.averageNormal, [0, 0, 1]);
+        const quat = quatFromUpTo(meta.averageNormal);
+        const offset = arrowScale * 0.28;
+        return (
+          <group
+            key={`sup-glyph-${sup.region_id}-${i}`}
+            position={[
+              meta.centroid[0] + nx * offset,
+              meta.centroid[1] + ny * offset,
+              meta.centroid[2] + nz * offset,
+            ]}
+            quaternion={quat}
+          >
+            <mesh>
+              <coneGeometry args={[arrowScale * 0.22, arrowScale * 0.45, 4]} />
+              <meshStandardMaterial color="#22c55e" emissive="#16a34a" emissiveIntensity={0.25} />
+            </mesh>
+          </group>
+        );
+      })}
+
+      {/* 3D Force / Pressure / Torque arrows */}
+      {loadCases.flatMap((lc) =>
+        lc.loads.map((load, i) => {
+          const meta = patchMetadata[load.region_id];
+          const reg = regions.find((r) => r.id === load.region_id);
+          const origin: [number, number, number] | null = meta
+            ? meta.centroid
+            : reg?.selector.kind === "plane"
+              ? reg.selector.point
+              : reg?.selector.kind === "bounding_box"
+                ? [
+                    0.5 * (reg.selector.min_corner[0] + reg.selector.max_corner[0]),
+                    0.5 * (reg.selector.min_corner[1] + reg.selector.max_corner[1]),
+                    0.5 * (reg.selector.min_corner[2] + reg.selector.max_corner[2]),
+                  ]
+                : null;
+          if (!origin) return null;
+
+          if (load.kind === "torque") {
+            const axis: [number, number, number] =
+              load.axis ?? meta?.averageNormal ?? [0, 0, 1];
+            const ringRadius = Math.max(
+              Math.min((meta?.radius ?? modelRadius * 0.35) * 0.75, modelRadius * 0.55),
+              arrowScale * 0.45,
+            );
+            return (
+              <TorqueRingGlyph
+                key={`load-glyph-${lc.id}-${i}`}
+                origin={origin}
+                axis={axis}
+                radius={ringRadius}
+                clockwiseSign={load.torque_magnitude >= 0 ? 1 : -1}
+              />
+            );
+          }
+
+          if (load.kind === "pressure") {
+            const n = meta?.averageNormal ?? [0, 0, 1];
+            const dir: [number, number, number] =
+              load.magnitude >= 0 ? [-n[0], -n[1], -n[2]] : [n[0], n[1], n[2]];
+            return (
+              <ForceArrowGlyph
+                key={`load-glyph-${lc.id}-${i}`}
+                origin={origin}
+                direction={dir}
+                scale={arrowScale}
+                color="#f59e0b"
+                inward={load.magnitude >= 0}
+              />
+            );
+          }
+
+          const simpleCfg = simpleLoads[load.region_id];
+          const inward = simpleCfg
+            ? (simpleCfg.kind === "compression" && !simpleCfg.flipped) ||
+              (simpleCfg.kind === "tension" && simpleCfg.flipped)
+            : true;
+          return (
+            <ForceArrowGlyph
+              key={`load-glyph-${lc.id}-${i}`}
+              origin={origin}
+              direction={load.force_vector}
+              scale={arrowScale}
+              color="#f59e0b"
+              inward={inward}
+            />
+          );
+        }),
+      )}
+    </group>
+  );
+}

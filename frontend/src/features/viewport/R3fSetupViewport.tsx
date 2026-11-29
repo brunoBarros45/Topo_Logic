@@ -1,9 +1,10 @@
 import { GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
 import { Canvas, type ThreeEvent, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type ComponentRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import { acceleratedRaycast } from "three-mesh-bvh";
 
+import { useSceneResourceRevision } from "@/api/queries";
 import type { AxisConvention } from "@/api/types";
 import {
   publishCameraPose,
@@ -11,11 +12,12 @@ import {
   type CameraPose,
 } from "@/engine/cameraBridge";
 import {
+  computePatchSummary,
   extractPatchPositions,
   floodFillTriangles,
 } from "@/engine/floodFillPicker";
 import { sceneRegistry, type R3fMeshResource } from "@/engine/sceneRegistry";
-import { useSceneResourceRevision } from "@/api/queries";
+import { LoadGlyphs3D } from "@/features/viewport/LoadGlyphs3D";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
@@ -32,6 +34,49 @@ function sceneToCad(v: THREE.Vector3, isZUp: boolean): [number, number, number] 
 
 function cadVecToScene(v: THREE.Vector3, isZUp: boolean): THREE.Vector3 {
   return isZUp ? new THREE.Vector3(v.x, v.z, -v.y) : v.clone();
+}
+
+function PatchOverlayMesh({
+  geometry,
+  triangleIndices,
+  color,
+  opacity = 0.65,
+}: {
+  geometry: THREE.BufferGeometry;
+  triangleIndices: readonly number[];
+  color: string;
+  opacity?: number;
+}) {
+  const overlayGeo = useMemo(() => {
+    const positions = extractPatchPositions(geometry, triangleIndices);
+    if (positions.length === 0) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }, [geometry, triangleIndices]);
+
+  useEffect(() => {
+    return () => {
+      overlayGeo?.dispose();
+    };
+  }, [overlayGeo]);
+
+  if (!overlayGeo) return null;
+
+  return (
+    <mesh geometry={overlayGeo}>
+      <meshBasicMaterial
+        color={color}
+        transparent
+        opacity={opacity}
+        polygonOffset
+        polygonOffsetFactor={-2}
+        depthWrite={false}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
+  );
 }
 
 function SceneCameraBridge({
@@ -54,7 +99,7 @@ function SceneCameraBridge({
     lastFramedKeyRef.current = resource.key;
 
     const [cx, cy, cz] = cadToScene(resource.center, isZUp);
-    const dist = Math.max(resource.radius * 2.6, 5);
+    const dist = Math.max(resource.radius * 2.6, 2);
     camera.position.set(cx + dist * 0.7, cy + dist * 0.55, cz + dist * 0.7);
     camera.lookAt(cx, cy, cz);
     if (controlsRef.current) {
@@ -106,15 +151,22 @@ function SceneCameraBridge({
 function EngineeringScene({
   viewerId,
   resourceKey,
+  meshOverlayKey,
   axisConvention,
 }: {
   viewerId: string;
   resourceKey: string | null;
+  meshOverlayKey?: string | null;
   axisConvention: AxisConvention;
 }) {
   const revision = useSceneResourceRevision(resourceKey);
+  const meshOverlayRev = useSceneResourceRevision(meshOverlayKey ?? null);
   const rawResource = sceneRegistry.get(resourceKey);
   const resource = rawResource?.kind === "r3f-mesh" ? rawResource : null;
+  const rawMeshOverlay = meshOverlayKey ? sceneRegistry.get(meshOverlayKey) : undefined;
+  const meshOverlay =
+    rawMeshOverlay?.kind === "r3f-mesh" ? rawMeshOverlay : null;
+
   const isZUp = axisConvention === "Z_up";
 
   const {
@@ -122,41 +174,76 @@ function EngineeringScene({
     supports,
     loadCases,
     designZones,
+    patchMetadata,
+    simpleLoads,
+    pickIntent,
     pickingActive,
     pickingRegionName,
     creaseAngleDeg,
     highlightedRegionId,
     addFloodFillRegion,
+    addSimpleFixedFace,
+    addSimpleLoadFace,
+    setPickIntent,
   } = useStudyBuilderStore();
-  const { cameraSyncEnabled, announce } = useWorkspaceStore();
+  const { cameraSyncEnabled, showMeshOverlay, announce } = useWorkspaceStore();
 
-  const overlayGeo = useMemo(() => {
-    void revision;
-    const current = sceneRegistry.get(resourceKey);
-    const meshRes = current?.kind === "r3f-mesh" ? current : null;
-    if (!meshRes || !highlightedRegionId) return null;
-    const region = regions.find((r) => r.id === highlightedRegionId);
-    if (!region || region.selector.kind !== "triangle_set") return null;
-    const positions = extractPatchPositions(
-      meshRes.geometry,
-      region.selector.triangle_indices,
-    );
-    if (positions.length === 0) return null;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geo.computeVertexNormals();
-    return geo;
-  }, [resourceKey, highlightedRegionId, regions, revision]);
+  const [hoverTris, setHoverTris] = useState<number[] | null>(null);
+  const lastHoveredSeedRef = useRef<number | null>(null);
+  const pointerDownClientRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isPicking = pickingActive || pickIntent !== null;
 
   useEffect(() => {
-    return () => {
-      overlayGeo?.dispose();
+    if (!isPicking) {
+      setHoverTris(null);
+      lastHoveredSeedRef.current = null;
+      return;
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setPickIntent(null);
+      }
     };
-  }, [overlayGeo]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isPicking, setPickIntent]);
+
+  const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (!isPicking || !resource || e.faceIndex === undefined || e.faceIndex === null) {
+      if (hoverTris !== null) {
+        setHoverTris(null);
+        lastHoveredSeedRef.current = null;
+      }
+      return;
+    }
+    e.stopPropagation();
+    if (lastHoveredSeedRef.current === e.faceIndex) return;
+    lastHoveredSeedRef.current = e.faceIndex;
+    const tris = floodFillTriangles(
+      resource.adjacency,
+      e.faceIndex,
+      creaseAngleDeg,
+    );
+    setHoverTris(tris);
+  };
+
+  const handlePointerOut = () => {
+    setHoverTris(null);
+    lastHoveredSeedRef.current = null;
+  };
+
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    pointerDownClientRef.current = { x: e.clientX, y: e.clientY };
+  };
 
   const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
+    const start = pointerDownClientRef.current;
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) {
+      return;
+    }
     if (
-      !pickingActive ||
+      !isPicking ||
       !resource ||
       e.faceIndex === undefined ||
       e.faceIndex === null
@@ -169,17 +256,31 @@ function EngineeringScene({
       e.faceIndex,
       creaseAngleDeg,
     );
-    addFloodFillRegion(pickingRegionName, picked, creaseAngleDeg);
-    announce(`Flood-fill: ${picked.length} triangles`);
+    const patch = computePatchSummary(resource.geometry, picked);
+
+    if (pickIntent === "fixed") {
+      addSimpleFixedFace("", picked, patch);
+      announce(`Fixed face selected (${picked.length} triangles)`);
+    } else if (pickIntent === "load") {
+      addSimpleLoadFace("", picked, patch);
+      announce(`Load face selected (${picked.length} triangles)`);
+    } else {
+      addFloodFillRegion(pickingRegionName, picked, patch);
+      announce(`Flood-fill: ${picked.length} triangles`);
+    }
+    setHoverTris(null);
+    lastHoveredSeedRef.current = null;
   };
 
-  const scaleRef = resource ? Math.max(resource.radius * 0.14, 1) : 2;
-  const highlightedColor =
-    regions.find((r) => r.id === highlightedRegionId)?.color ?? "#38bdf8";
+  const scaleRef = resource ? Math.max(resource.radius * 0.14, 0.4) : 2;
+  const hoverColor = pickIntent === "fixed" ? "#22c55e" : "#f59e0b";
+
+  void revision;
+  void meshOverlayRev;
 
   return (
     <>
-      <ambientLight intensity={0.75} />
+      <ambientLight intensity={0.8} />
       <directionalLight position={[10, 15, 12]} intensity={1.1} />
       <directionalLight position={[-10, -8, -10]} intensity={0.45} />
 
@@ -194,31 +295,79 @@ function EngineeringScene({
         {resource && (
           <mesh
             geometry={resource.geometry}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerOut={handlePointerOut}
             onClick={handleMeshClick}
           >
             <meshStandardMaterial
               color="#7b8ea3"
-              metalness={0.35}
+              metalness={0.32}
               roughness={0.45}
               side={THREE.DoubleSide}
             />
           </mesh>
         )}
 
-        {overlayGeo && (
-          <mesh geometry={overlayGeo}>
+        {/* Optional FEM Volumetric Mesh Wireframe Overlay */}
+        {showMeshOverlay && meshOverlay && (
+          <mesh geometry={meshOverlay.geometry}>
             <meshBasicMaterial
-              color={highlightedColor}
+              color="#38bdf8"
+              wireframe
               transparent
-              opacity={0.72}
+              opacity={0.32}
               polygonOffset
-              polygonOffsetFactor={-2}
-              side={THREE.DoubleSide}
+              polygonOffsetFactor={-1}
             />
           </mesh>
         )}
 
-        {/* Boundary condition & DesignZone glyphs */}
+        {/* Live hover preview patch */}
+        {resource && isPicking && hoverTris && hoverTris.length > 0 && (
+          <PatchOverlayMesh
+            geometry={resource.geometry}
+            triangleIndices={hoverTris}
+            color={hoverColor}
+            opacity={0.45}
+          />
+        )}
+
+        {/* Persistent face highlights for fixed/load/region patches */}
+        {resource &&
+          regions.map((reg) => {
+            const meta = patchMetadata[reg.id];
+            const tris =
+              meta?.triangleIndices ??
+              (reg.selector.kind === "triangle_set"
+                ? reg.selector.triangle_indices
+                : null);
+            if (!tris || tris.length === 0) return null;
+            const isHighlighted = reg.id === highlightedRegionId;
+            return (
+              <PatchOverlayMesh
+                key={`patch-hl-${reg.id}`}
+                geometry={resource.geometry}
+                triangleIndices={tris}
+                color={reg.color}
+                opacity={isHighlighted ? 0.8 : 0.58}
+              />
+            );
+          })}
+
+        {/* 3D Anchor, Force Arrow & Torque Ring Glyphs */}
+        {resource && (
+          <LoadGlyphs3D
+            regions={regions}
+            supports={supports}
+            loadCases={loadCases}
+            patchMetadata={patchMetadata}
+            simpleLoads={simpleLoads}
+            modelRadius={resource.radius}
+          />
+        )}
+
+        {/* Box & Plane glyphs for advanced selectors without patch metadata */}
         {resource &&
           regions.map((reg) => {
             if (reg.selector.kind === "bounding_box") {
@@ -271,7 +420,7 @@ function EngineeringScene({
 
       {resource && (
         <gridHelper
-          args={[Math.max(resource.radius * 4, 20), 16, "#334155", "#1e293b"]}
+          args={[Math.max(resource.radius * 4, 4), 16, "#334155", "#1e293b"]}
           position={[
             cadToScene(resource.center, isZUp)[0],
             cadToScene(resource.boundsMin, isZUp)[1],
@@ -290,6 +439,7 @@ function EngineeringScene({
 export interface R3fSetupViewportProps {
   viewerId?: string;
   resourceKey: string | null;
+  meshOverlayKey?: string | null;
   axisConvention: AxisConvention;
   statusLabel?: string | null;
 }
@@ -297,26 +447,30 @@ export interface R3fSetupViewportProps {
 export function R3fSetupViewport({
   viewerId = "r3f-main",
   resourceKey,
+  meshOverlayKey = null,
   axisConvention,
   statusLabel,
 }: R3fSetupViewportProps) {
+  const pickIntent = useStudyBuilderStore((s) => s.pickIntent);
   const pickingActive = useStudyBuilderStore((s) => s.pickingActive);
+  const isPicking = pickingActive || pickIntent !== null;
 
   return (
     <div
       className={`relative h-full w-full bg-[#090d13] ${
-        pickingActive ? "cursor-crosshair" : "cursor-grab"
+        isPicking ? "cursor-crosshair" : "cursor-grab"
       }`}
       data-testid={`r3f-viewport-${viewerId}`}
     >
       <Canvas
         dpr={[1, 2]}
-        camera={{ fov: 45, near: 0.05, far: 100000 }}
+        camera={{ fov: 45, near: 0.001, far: 100000 }}
         gl={{ antialias: true }}
       >
         <EngineeringScene
           viewerId={viewerId}
           resourceKey={resourceKey}
+          meshOverlayKey={meshOverlayKey}
           axisConvention={axisConvention}
         />
       </Canvas>

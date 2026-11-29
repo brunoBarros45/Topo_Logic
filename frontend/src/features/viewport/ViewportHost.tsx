@@ -18,11 +18,12 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import type { ColormapName } from "@/engine/colormaps";
 import { sceneRegistry } from "@/engine/sceneRegistry";
-import { useT } from "@/i18n/useT";
 import { ColorbarLegend } from "@/features/viewport/ColorbarLegend";
 import { ExportToolbar } from "@/features/viewport/ExportToolbar";
 import { R3fSetupViewport } from "@/features/viewport/R3fSetupViewport";
 import { VtkResultsViewport } from "@/features/viewport/VtkResultsViewport";
+import { SelectionBanner } from "@/features/wizard/SelectionBanner";
+import { useT } from "@/i18n/useT";
 import {
   usePostProcessStore,
   type ScalarFieldName,
@@ -42,6 +43,8 @@ export function ViewportHost() {
     activeMeshId,
     activeJobId,
     compareJobId,
+    uiMode,
+    showMeshOverlay,
     viewportMode,
     splitPreset,
     cameraSyncEnabled,
@@ -69,32 +72,36 @@ export function ViewportHost() {
 
   useEffect(() => {
     const lcs = femSummaryQuery.data?.load_case_results ?? [];
-    if (lcs.length > 0 && (!pp.activeLoadCaseId || !lcs.some((c) => c.load_case_id === pp.activeLoadCaseId))) {
+    if (
+      lcs.length > 0 &&
+      (!pp.activeLoadCaseId || !lcs.some((c) => c.load_case_id === pp.activeLoadCaseId))
+    ) {
       pp.setActiveLoadCaseId(lcs[0].load_case_id);
     }
   }, [femSummaryQuery.data, pp]);
 
-  // Setup GLB (active meshed surface preferred, else uploaded repaired geometry)
-  const setupKey = activeMeshId
-    ? `mesh-glb:${activeMeshId}`
-    : activeGeometryId
-      ? `geom-glb:${activeGeometryId}`
-      : null;
-
+  // Smooth CAD GLB is primary for intuitive face picking
+  const geomGlbKey = activeGeometryId ? `geom-glb:${activeGeometryId}` : null;
   useLoadGlbResource({
-    key: setupKey,
-    fetcher: activeMeshId
-      ? () => apiClient.fetchMeshSurfaceGlb(activeMeshId)
-      : activeGeometryId
-        ? () => apiClient.fetchGeometryPreviewGlb(activeGeometryId)
-        : null,
-    enabled: Boolean(setupKey),
+    key: geomGlbKey,
+    fetcher: activeGeometryId
+      ? () => apiClient.fetchGeometryPreviewGlb(activeGeometryId)
+      : null,
+    enabled: Boolean(geomGlbKey),
   });
 
-  // TopOpt reconstructed GLB (when user inspects CAD reconstruction or in Setup mode)
-  const reconstructedGlbKey = isTopOptCompleted && activeJobId
-    ? `topopt-glb:${activeJobId}`
-    : null;
+  // Volumetric mesh exterior GLB for optional mesh overlay or fallback picking
+  const meshGlbKey = activeMeshId ? `mesh-glb:${activeMeshId}` : null;
+  useLoadGlbResource({
+    key: meshGlbKey,
+    fetcher: activeMeshId ? () => apiClient.fetchMeshSurfaceGlb(activeMeshId) : null,
+    enabled: Boolean(meshGlbKey && (showMeshOverlay || !geomGlbKey)),
+  });
+
+  const setupKey = geomGlbKey ?? meshGlbKey;
+
+  const reconstructedGlbKey =
+    isTopOptCompleted && activeJobId ? `topopt-glb:${activeJobId}` : null;
   useLoadGlbResource({
     key: reconstructedGlbKey,
     fetcher: activeJobId
@@ -105,11 +112,9 @@ export function ViewportHost() {
     ),
   });
 
-  // Active FEM .vtp & TopOpt .vti
   useLoadFemVtpResource(activeJobId, pp.activeLoadCaseId, isFemCompleted);
   useLoadTopOptVtiResource(activeJobId, isTopOptCompleted);
 
-  // Compare job FEM .vtp or TopOpt .vti
   const compareIsFem =
     compareJob?.status === "completed" && compareJob.study_type === "static_fem";
   const compareIsTopOpt =
@@ -129,19 +134,21 @@ export function ViewportHost() {
     Boolean(compareIsTopOpt && viewportMode === "split" && splitPreset === "job_vs_job"),
   );
 
-  const resultsKey = isFemCompleted && activeJobId && pp.activeLoadCaseId
-    ? `fem-vtp:${activeJobId}:${pp.activeLoadCaseId}`
-    : isTopOptCompleted && activeJobId
-      ? pp.topOptViewMode === "reconstructed_glb"
-        ? reconstructedGlbKey
-        : `topopt-vti:${activeJobId}`
-      : null;
+  const resultsKey =
+    isFemCompleted && activeJobId && pp.activeLoadCaseId
+      ? `fem-vtp:${activeJobId}:${pp.activeLoadCaseId}`
+      : isTopOptCompleted && activeJobId
+        ? pp.topOptViewMode === "reconstructed_glb"
+          ? reconstructedGlbKey
+          : `topopt-vti:${activeJobId}`
+        : null;
 
-  const compareResultsKey = compareIsFem && compareJobId && compareLcId
-    ? `fem-vtp:${compareJobId}:${compareLcId}`
-    : compareIsTopOpt && compareJobId
-      ? `topopt-vti:${compareJobId}`
-      : null;
+  const compareResultsKey =
+    compareIsFem && compareJobId && compareLcId
+      ? `fem-vtp:${compareJobId}:${compareLcId}`
+      : compareIsTopOpt && compareJobId
+        ? `topopt-vti:${compareJobId}`
+        : null;
 
   const femRes = resultsKey ? sceneRegistry.get(resultsKey) : undefined;
   const activeLcStats = femSummaryQuery.data?.load_case_results.find(
@@ -163,23 +170,29 @@ export function ViewportHost() {
 
   const axisConvention = activeGeometry?.axis_convention ?? "Z_up";
 
+  const modeButtons: readonly [ViewportMode, string, typeof Layers][] =
+    uiMode === "simple"
+      ? [
+          ["setup", t("viewSetupShort"), Layers],
+          ["results", t("viewResultsShort"), Eye],
+        ]
+      : [
+          ["setup", t("viewSetup"), Layers],
+          ["results", t("viewResults"), Eye],
+          ["split", t("viewSplit"), Columns2],
+        ];
+
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#090d13]">
       {/* Viewport Mode Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
         <div className="flex items-center gap-1.5" role="group" aria-label="Viewport Mode">
-          {(
-            [
-              ["setup", t("viewSetup"), Layers],
-              ["results", t("viewResults"), Eye],
-              ["split", t("viewSplit"), Columns2],
-            ] as const
-          ).map(([mode, label, Icon]) => (
+          {modeButtons.map(([mode, label, Icon]) => (
             <Button
               key={mode}
               variant={viewportMode === mode ? "default" : "ghost"}
               size="sm"
-              onClick={() => setViewportMode(mode as ViewportMode)}
+              onClick={() => setViewportMode(mode)}
               data-testid={`viewport-mode-${mode}`}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -189,7 +202,7 @@ export function ViewportHost() {
         </div>
 
         <div className="flex items-center gap-3">
-          {viewportMode === "split" && (
+          {uiMode === "advanced" && viewportMode === "split" && (
             <NativeSelect
               value={splitPreset}
               aria-label="Split comparison mode"
@@ -201,17 +214,19 @@ export function ViewportHost() {
             </NativeSelect>
           )}
 
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <Link2 className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-            <Label htmlFor="cam-sync-sw" className="mb-0">
-              {t("syncCamera")}
-            </Label>
-            <Switch
-              id="cam-sync-sw"
-              checked={cameraSyncEnabled}
-              onCheckedChange={setCameraSyncEnabled}
-            />
-          </div>
+          {uiMode === "advanced" && (
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <Link2 className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+              <Label htmlFor="cam-sync-sw" className="mb-0">
+                {t("syncCamera")}
+              </Label>
+              <Switch
+                id="cam-sync-sw"
+                checked={cameraSyncEnabled}
+                onCheckedChange={setCameraSyncEnabled}
+              />
+            </div>
+          )}
 
           <ExportToolbar
             jobId={activeJobId}
@@ -224,10 +239,13 @@ export function ViewportHost() {
 
       {/* Main 3D Canvas Area */}
       <div className="relative flex-1 overflow-hidden">
+        <SelectionBanner />
+
         {viewportMode === "setup" && (
           <R3fSetupViewport
             viewerId="r3f-main"
             resourceKey={setupKey}
+            meshOverlayKey={meshGlbKey}
             axisConvention={axisConvention}
             statusLabel={
               activeGeometry
@@ -250,13 +268,16 @@ export function ViewportHost() {
               <VtkResultsViewport
                 viewerId="vtk-main"
                 resourceKey={resultsKey}
+                axisConvention={axisConvention}
                 unitLabel={unitLabel}
                 statusLabel={
                   isFemCompleted
-                    ? `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
+                    ? uiMode === "simple"
+                      ? "Tensión Von Mises · Rotá con el mouse"
+                      : `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
                     : isTopOptCompleted
                       ? `VTK.js ImageMarchingCubes · ρ ≥ ${pp.densityThreshold.toFixed(2)}`
-                      : "Run FEM or TopOpt study to visualize results in VTK.js"
+                      : "Calculá un estudio para ver los resultados en 3D"
                 }
               />
             )}
@@ -273,6 +294,7 @@ export function ViewportHost() {
                 <R3fSetupViewport
                   viewerId="r3f-split-left"
                   resourceKey={setupKey}
+                  meshOverlayKey={meshGlbKey}
                   axisConvention={axisConvention}
                   statusLabel="Pre-Process (R3F)"
                 />
@@ -280,6 +302,7 @@ export function ViewportHost() {
                   <VtkResultsViewport
                     viewerId="vtk-split-right"
                     resourceKey={resultsKey}
+                    axisConvention={axisConvention}
                     unitLabel={unitLabel}
                     statusLabel="Results (VTK.js)"
                   />
@@ -293,12 +316,14 @@ export function ViewportHost() {
                 <VtkResultsViewport
                   viewerId="vtk-split-a"
                   resourceKey={resultsKey}
+                  axisConvention={axisConvention}
                   unitLabel={unitLabel}
                   statusLabel={`Sim A: ${activeJobId?.slice(0, 8) ?? "—"}`}
                 />
                 <VtkResultsViewport
                   viewerId="vtk-split-b"
                   resourceKey={compareResultsKey}
+                  axisConvention={axisConvention}
                   unitLabel={unitLabel}
                   statusLabel={`Sim B: ${compareJobId?.slice(0, 8) ?? "Select Compare Job"}`}
                 />
@@ -307,8 +332,8 @@ export function ViewportHost() {
           </div>
         )}
 
-        {/* Contextual Post-Processing Floating Inspector */}
-        {viewportMode !== "setup" && isCompleted && (
+        {/* Contextual Post-Processing Floating Inspector (Advanced Mode) */}
+        {uiMode === "advanced" && viewportMode !== "setup" && isCompleted && (
           <div className="absolute top-12 left-3 z-20 w-60 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)]/92 p-2.5 text-[11px] shadow-xl backdrop-blur space-y-2.5">
             {isFemCompleted && femSummaryQuery.data && (
               <>
@@ -357,13 +382,21 @@ export function ViewportHost() {
                 <div>
                   <div className="flex justify-between mb-0.5">
                     <span>{t("deformScale")}:</span>
-                    <span className="font-mono-tech">{pp.deformScale.toFixed(0)}×</span>
+                    <span className="font-mono-tech">
+                      {pp.deformMode === "auto"
+                        ? `Auto (×${pp.lastAppliedScaleFactor.toFixed(1)})`
+                        : `${pp.deformScale.toFixed(0)}×`}
+                    </span>
                   </div>
                   <Slider
                     min={0}
-                    max={50}
+                    max={200}
                     step={1}
-                    value={[pp.deformScale]}
+                    value={[
+                      pp.deformMode === "auto"
+                        ? Math.min(200, Math.round(pp.lastAppliedScaleFactor))
+                        : pp.deformScale,
+                    ]}
                     onValueChange={([v]) => pp.setDeformScale(v)}
                     aria-label={t("deformScale")}
                   />
@@ -439,7 +472,6 @@ export function ViewportHost() {
               </>
             )}
 
-            {/* Interactive XYZ Section Clipping */}
             <div className="border-t border-[var(--border-subtle)] pt-2 space-y-1.5">
               <div className="flex items-center justify-between font-medium text-[var(--text-muted)]">
                 <span>{t("clipPlanes")}</span>
