@@ -37,9 +37,11 @@ from topo_logic.domain.results import (
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
+    BandAxis,
     FemStudyConfig,
     FilterKind,
     OptimizerKind,
+    SectionBandConfig,
     SolverKind,
     StressConstraintConfig,
     TopOptStudyConfig,
@@ -234,6 +236,27 @@ class MaterialInputSchema(BaseModel):
         )
 
 
+class SectionBandSchema(BaseModel):
+    axis: BandAxis = BandAxis.Z
+    plane1_coord: float
+    plane2_coord: float
+    fix_lower_cap: bool = True
+    rigid_upper_cap: bool = True
+    protect_outside_in_topopt: bool = True
+    rigid_stiffness_factor: float = Field(default=500.0, ge=1.0, le=1e5)
+
+    def to_domain(self) -> SectionBandConfig:
+        return SectionBandConfig(
+            axis=self.axis,
+            plane1_coord=self.plane1_coord,
+            plane2_coord=self.plane2_coord,
+            fix_lower_cap=self.fix_lower_cap,
+            rigid_upper_cap=self.rigid_upper_cap,
+            protect_outside_in_topopt=self.protect_outside_in_topopt,
+            rigid_stiffness_factor=self.rigid_stiffness_factor,
+        )
+
+
 class FemStudyCreateRequest(BaseModel):
     """Request payload to submit a multi-loadcase 3D linear static FEM job."""
 
@@ -242,10 +265,11 @@ class FemStudyCreateRequest(BaseModel):
     unit_system: UnitSystem = UnitSystem.MM_N_MPA
     material: MaterialInputSchema
     regions: list[BoundaryRegionSchema] = Field(min_length=1)
-    supports: list[SupportBCSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
     load_cases: list[LoadCaseSchema] = Field(min_length=1)
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
 
     def to_domain(self) -> FemStudyConfig:
         return FemStudyConfig(
@@ -256,6 +280,7 @@ class FemStudyCreateRequest(BaseModel):
             load_cases=tuple(lc.to_domain() for lc in self.load_cases),
             element_type=self.element_type,
             solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
         )
 
 
@@ -360,10 +385,11 @@ class TopOptStudyCreateRequest(BaseModel):
     unit_system: UnitSystem = UnitSystem.MM_N_MPA
     material: MaterialInputSchema
     regions: list[BoundaryRegionSchema] = Field(min_length=1)
-    supports: list[SupportBCSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
     load_cases: list[LoadCaseSchema] = Field(min_length=1)
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
 
     target_volume_fraction: float = Field(ge=0.05, le=0.95)
     penalty: float = Field(default=3.0, ge=1.0)
@@ -388,6 +414,7 @@ class TopOptStudyCreateRequest(BaseModel):
             load_cases=tuple(lc.to_domain() for lc in self.load_cases),
             element_type=self.element_type,
             solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
         )
         return TopOptStudyConfig(
             fem_config=fem_config,

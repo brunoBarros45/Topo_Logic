@@ -25,6 +25,7 @@ from topo_logic.infrastructure.fem.boundary_conditions import (
     assemble_load_vector,
     extract_dirichlet_dofs,
     resolve_regions,
+    resolve_section_band_dirichlet,
 )
 from topo_logic.infrastructure.fem.elasticity import (
     h8_b_matrix_at_center,
@@ -72,9 +73,16 @@ class SimpTopologyOptimizer:
             )
 
         fem_cfg = study.fem_config
+        band = fem_cfg.section_band
         resolved_regions = resolve_regions(mesh, fem_cfg.regions)
         fixed_dofs, prescribed_vals = extract_dirichlet_dofs(
-            mesh, resolved_regions, fem_cfg.supports
+            mesh,
+            resolved_regions,
+            fem_cfg.supports,
+            allow_underconstrained=bool(band and band.fix_lower_cap),
+        )
+        fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
+            mesh, band, fixed_dofs, prescribed_vals
         )
         if np.any(prescribed_vals != 0.0):
             raise DomainValidationError(
@@ -113,7 +121,7 @@ class SimpTopologyOptimizer:
 
         design_mask = ~passive_void
         v_design = float(np.sum(elem_volumes[design_mask]))
-        target_vol = study.target_volume_fraction * v_design
+        prelim_target_vol = study.target_volume_fraction * v_design
 
         if study.preserve_boundary_regions:
             bc_region_ids = {sup.region_id for sup in fem_cfg.supports}
@@ -127,21 +135,34 @@ class SimpTopologyOptimizer:
                     bc_node_mask[reg_resolved.node_indices] = True
             bc_solid_mask = np.any(bc_node_mask[mesh.elements], axis=1) & design_mask
             candidate_solid = passive_solid | bc_solid_mask
-            if float(np.sum(elem_volumes[candidate_solid])) < 0.75 * target_vol:
+            if float(np.sum(elem_volumes[candidate_solid])) < 0.75 * prelim_target_vol:
                 passive_solid = candidate_solid
+
+        if band is not None and band.protect_outside_in_topopt:
+            ax = {"X": 0, "Y": 1, "Z": 2}[band.axis.value]
+            outside_mask = (
+                (elem_centers[:, ax] <= band.plane1_coord)
+                | (elem_centers[:, ax] >= band.plane2_coord)
+            ) & design_mask
+            passive_solid = passive_solid | outside_mask
 
         free_elem_mask = ~(passive_solid | passive_void)
         if not np.any(free_elem_mask):
             raise DomainValidationError(
-                "Passive design zones leave zero free design elements to optimize."
+                "Passive design zones or section band leave zero free design elements."
             )
 
         v_solid = float(np.sum(elem_volumes[passive_solid]))
-        if target_vol <= v_solid:
-            raise DomainValidationError(
-                "Target volume is smaller than or equal to the mandatory PASSIVE_SOLID volume.",
-                details={"target_volume": target_vol, "passive_solid_volume": v_solid},
-            )
+        if band is not None and band.protect_outside_in_topopt:
+            v_free_band = float(np.sum(elem_volumes[free_elem_mask]))
+            target_vol = v_solid + study.target_volume_fraction * v_free_band
+        else:
+            target_vol = prelim_target_vol
+            if target_vol <= v_solid:
+                raise DomainValidationError(
+                    "Target volume is smaller than or equal to the mandatory PASSIVE_SOLID volume.",
+                    details={"target_volume": target_vol, "passive_solid_volume": v_solid},
+                )
 
         h_avg = (hx * hy * hz) ** (1.0 / 3.0)
         filter_radius = study.filter_radius_ratio * h_avg

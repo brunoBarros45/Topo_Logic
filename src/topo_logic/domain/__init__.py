@@ -60,9 +60,11 @@ from topo_logic.domain.results import (
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
+    BandAxis,
     FemStudyConfig,
     FilterKind,
     OptimizerKind,
+    SectionBandConfig,
     SolverKind,
     StressConstraintConfig,
     StudyType,
@@ -80,6 +82,7 @@ __all__ = [
     "MATERIAL_PRESETS_MM",
     "TERMINAL_JOB_STATUSES",
     "AxisConvention",
+    "BandAxis",
     "BoundaryRegion",
     "BoundingBox3D",
     "BoundingBoxSelector",
@@ -116,6 +119,7 @@ __all__ = [
     "RepairReport",
     "ResourceNotFoundError",
     "ScaleGuardWarning",
+    "SectionBandConfig",
     "SolverKind",
     "StressConstraintConfig",
     "StudyType",
