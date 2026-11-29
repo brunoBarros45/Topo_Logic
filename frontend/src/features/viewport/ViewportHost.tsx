@@ -290,7 +290,13 @@ export function ViewportHost() {
                 statusLabel={
                   isFemCompleted
                     ? uiMode === "simple"
-                      ? "Tensión Von Mises · Rotá con el mouse"
+                      ? `${
+                          pp.scalarField === "von_mises"
+                            ? t("fieldVonMises")
+                            : pp.scalarField === "displacement_magnitude"
+                              ? t("fieldDispMag")
+                              : t("fieldSafetyFactor")
+                        } · Rotá con el mouse`
                       : `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
                     : isTopOptCompleted
                       ? `VTK.js ImageMarchingCubes · ρ ≥ ${pp.densityThreshold.toFixed(2)}`

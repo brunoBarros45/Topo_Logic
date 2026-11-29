@@ -27,7 +27,6 @@ from topo_logic.infrastructure.fem.boundary_conditions import (
     resolve_regions,
 )
 from topo_logic.infrastructure.fem.elasticity import (
-    assemble_global_stiffness,
     h8_b_matrix_at_center,
     h8_brick_stiffness,
     isotropic_constitutive_matrix,
@@ -182,6 +181,11 @@ class SimpTopologyOptimizer:
         rho_phys = x.copy()
         iters_done = 0
 
+        # Precompute fixed H8 global stiffness sparsity pattern once outside iteration loop
+        rows_k = np.repeat(edof, 24, axis=1).ravel()
+        cols_k = np.tile(edof, (1, 24)).ravel()
+        k0_flat = k0.ravel()
+
         for it in range(1, study.max_iterations + 1):
             if cancellation_token.is_cancelled():
                 raise JobCancelledError(f"TopOpt cancelled at iteration {it}.")
@@ -201,7 +205,8 @@ class SimpTopologyOptimizer:
             stiffness_scale = study.e_min_ratio + (rho_phys**penalty) * (
                 1.0 - study.e_min_ratio
             )
-            k_global = assemble_global_stiffness(mesh, mat, element_scale=stiffness_scale)
+            vals_k = (stiffness_scale[:, None] * k0_flat[None, :]).ravel()
+            k_global = sp.coo_matrix((vals_k, (rows_k, cols_k)), shape=(ndof, ndof)).tocsc()
             k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
 
             solve_free_rhs, u_free_list = _solve_and_reuse_factorization(
@@ -470,7 +475,7 @@ def _solve_and_reuse_factorization(
 ]:
     n_free = int(k_ff.shape[0])
     use_direct = solver_kind is SolverKind.DIRECT or (
-        solver_kind is SolverKind.AUTO and n_free < 80_000
+        solver_kind is SolverKind.AUTO and n_free < 4_500
     )
     if use_direct and n_free > 0:
         factor = spla.splu(k_ff)
@@ -482,11 +487,11 @@ def _solve_and_reuse_factorization(
         return _reuse_lu, primal
 
     primal = solve_reduced_systems(
-        k_ff, rhs_list, solver_kind=solver_kind, x0_list=x0_list
+        k_ff, rhs_list, solver_kind=solver_kind, x0_list=x0_list, rtol=1e-5
     )
 
     def _pcg_solve(adj_rhs: list[NDArray[np.float64]]) -> list[NDArray[np.float64]]:
-        return solve_reduced_systems(k_ff, adj_rhs, solver_kind=solver_kind)
+        return solve_reduced_systems(k_ff, adj_rhs, solver_kind=solver_kind, rtol=1e-5)
 
     return _pcg_solve, primal
 

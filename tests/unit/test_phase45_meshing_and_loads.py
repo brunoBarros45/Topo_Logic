@@ -370,3 +370,61 @@ def test_topopt_preserve_boundary_regions_keeps_bc_elements_solid() -> None:
         densities = np.asarray(zf["densities_phys"], dtype=np.float64)
     assert np.all(densities[fix_elem_mask] >= 0.99)
     assert np.all(densities[load_elem_mask] >= 0.99)
+
+
+def test_static_fem_solver_emits_monotonic_progress_callbacks() -> None:
+    box = trimesh.creation.box(extents=(12.0, 4.0, 4.0))
+    box.apply_translation((6.0, 2.0, 2.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-progress",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Aluminum",
+        youngs_modulus=69_000.0,
+        poissons_ratio=0.33,
+        yield_strength=275.0,
+        density=2.7e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    study = FemStudyConfig(
+        geometry_id="geom-progress",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="r-fix",
+                name="Fix",
+                selector=PlaneSelector(
+                    point=(0.0, 2.0, 2.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+            BoundaryRegion(
+                id="r-load",
+                name="Load",
+                selector=PlaneSelector(
+                    point=(12.0, 2.0, 2.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+        ),
+        supports=(SupportBC(region_id="r-fix", support_type=SupportType.FIXED),),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Pull",
+                loads=(ForceLoad(region_id="r-load", force_vector=(100.0, 0.0, 0.0)),),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+    )
+    updates: list[tuple[float, str]] = []
+    StaticFemSolver().run_static_analysis(
+        job_id="job-progress",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_progress=lambda p, m: updates.append((p, m)),
+    )
+    assert [p for p, _ in updates] == [0.25, 0.40, 0.60, 0.82]

@@ -138,9 +138,13 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await page.getByTestId("viewport-mode-results").click();
   await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
 
-  // Switch to Simple Mode and test Reset Original Part button
+  // Switch to Simple Mode -> Validate optimized part with FEM -> Reset to original part
   await page.getByTestId("ui-mode-simple-btn").click();
-  await page.getByTestId("reset-results-btn").click();
+  await page.getByTestId("validate-optimized-fem-btn").click();
+  await expect(page.getByTestId("wizard-fem-results-card")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
+
+  await page.getByTestId("reset-fem-results-btn").click();
   await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();
 
   expect(pageErrors).toEqual([]);

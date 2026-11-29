@@ -413,3 +413,19 @@ def test_end_to_end_stl_mesh_topopt_reconstructed_stl_and_densities_flow(
     assert glb_resp.status_code == 200
     assert glb_resp.headers["content-type"] == "model/gltf-binary"
     assert glb_resp.content[:4] == b"glTF"
+
+    promote_resp = app_client.post(f"/api/v1/jobs/{job_id}/promote-to-geometry")
+    assert promote_resp.status_code == 201
+    promoted_geom = promote_resp.json()
+    assert promoted_geom["diagnostics"]["is_watertight"] is True
+    assert promoted_geom["filename"] == f"optimized_{job_id[:8]}.stl"
+
+    opt_mesh_resp = app_client.post(
+        f"/api/v1/projects/{proj_id}/meshes",
+        json={
+            "geometry_id": promoted_geom["id"],
+            "element_type": "H8",
+            "quality": "coarse",
+        },
+    )
+    assert opt_mesh_resp.status_code == 201

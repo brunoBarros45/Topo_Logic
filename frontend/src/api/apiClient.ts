@@ -170,4 +170,14 @@ export const apiClient = {
 
   fetchTopOptReconstructedGlb: (jobId: string) =>
     fetchBinary(`/api/v1/jobs/${jobId}/reconstructed.glb`),
+
+  promoteTopOptToGeometry: (
+    jobId: string,
+    unitSystem: UnitSystem,
+    axisConvention: "Z_up" | "Y_up",
+  ) =>
+    fetchJson<GeometryAssetResponse>(
+      `/api/v1/jobs/${jobId}/promote-to-geometry?unit_system=${encodeURIComponent(unitSystem)}&axis_convention=${encodeURIComponent(axisConvention)}`,
+      { method: "POST" },
+    ),
 };

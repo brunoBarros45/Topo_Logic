@@ -8,9 +8,14 @@ from typing import Literal
 import numpy as np
 from fastapi import APIRouter, Depends, Response, status
 
-from topo_logic.application.use_cases import RunStaticFemUseCase, RunTopOptUseCase
+from topo_logic.application.use_cases import (
+    IngestGeometryUseCase,
+    JobService,
+    RunStaticFemUseCase,
+    RunTopOptUseCase,
+)
 from topo_logic.domain.exceptions import ResourceNotFoundError
-from topo_logic.domain.units import UnitSystem
+from topo_logic.domain.units import AxisConvention, UnitSystem
 from topo_logic.infrastructure.exporters import (
     export_fem_surface_vtp,
     export_fem_volume_vtu,
@@ -22,12 +27,15 @@ from topo_logic.infrastructure.fem import extract_binary_field
 from topo_logic.infrastructure.mesh import deserialize_volume_mesh
 from topo_logic.infrastructure.topopt import extract_binary_densities
 from topo_logic.interfaces.api.dependencies import (
+    get_ingest_geometry_use_case,
+    get_job_service,
     get_run_static_fem_use_case,
     get_run_topopt_use_case,
 )
 from topo_logic.interfaces.api.schemas import (
     FemResultSummaryResponse,
     FemStudyCreateRequest,
+    GeometryAssetResponse,
     JobResponse,
     TopOptHistoryResponse,
     TopOptIterationPointResponse,
@@ -278,3 +286,30 @@ def download_reconstructed_glb(
         media_type="model/gltf-binary",
         headers={"Content-Disposition": f'inline; filename="topopt_{job_id}.glb"'},
     )
+
+
+@router.post(
+    "/jobs/{job_id}/promote-to-geometry",
+    response_model=GeometryAssetResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def promote_topopt_to_geometry(
+    job_id: str,
+    unit_system: UnitSystem = UnitSystem.MM_N_MPA,
+    axis_convention: AxisConvention = AxisConvention.Z_UP,
+    job_service: JobService = Depends(get_job_service),  # noqa: B008
+    run_topopt_uc: RunTopOptUseCase = Depends(get_run_topopt_use_case),  # noqa: B008
+    ingest_uc: IngestGeometryUseCase = Depends(get_ingest_geometry_use_case),  # noqa: B008
+) -> GeometryAssetResponse:
+    """Ingest reconstructed TopOpt STL as a project geometry for direct FEM validation."""
+    job = job_service.get_job(job_id)
+    stl_bytes = run_topopt_uc.read_reconstructed_stl(job_id)
+    asset = ingest_uc.execute(
+        project_id=job.project_id,
+        filename=f"optimized_{job_id[:8]}.stl",
+        raw_bytes=stl_bytes,
+        unit_system=unit_system,
+        axis_convention=axis_convention,
+        auto_repair=True,
+    )
+    return GeometryAssetResponse.from_domain(asset)
