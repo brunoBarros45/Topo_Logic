@@ -302,4 +302,21 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(out[1]).toBeGreaterThan(0);
     expect(out[4]).toBeLessThan(0);
   });
+
+  it("supports toggling between Real (1x) and exaggerated deformation modes while animation is active", () => {
+    const pp = usePostProcessStore.getState();
+    pp.setAnimateDeform(true);
+    pp.setDeformMode("real");
+    expect(usePostProcessStore.getState().animateDeform).toBe(true);
+    expect(usePostProcessStore.getState().deformMode).toBe("real");
+
+    pp.setVisualAmplitudePct(12);
+    pp.setDeformMode("auto");
+    expect(usePostProcessStore.getState().deformMode).toBe("auto");
+    expect(usePostProcessStore.getState().visualAmplitudePct).toBe(12);
+
+    pp.setDeformMode("real");
+    pp.setAnimateDeform(false);
+    expect(usePostProcessStore.getState().deformMode).toBe("real");
+  });
 });

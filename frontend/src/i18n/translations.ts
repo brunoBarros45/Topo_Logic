@@ -195,7 +195,7 @@ export const TRANSLATIONS = {
     helpGhostWireframe:
       "Superpone la malla original sin deformar en líneas finas semitransparentes para comparar cuánto se movió cada zona. Desactivalo para ver solo el mapa de colores limpio.",
     helpExaggerateDeform:
-      "En piezas metálicas rígidas la deformación real (1×) suele ser sub-milimétrica e imperceptible; activalo para amplificar el movimiento visualmente sin cambiar las tensiones calculadas.",
+      "En el extremo izquierdo (Real 1×) se muestra y anima la deformación física exacta calculada. Deslizá hacia la derecha para exagerar visualmente el movimiento en piezas rígidas sin alterar las tensiones.",
     helpRotationalWarp:
       "Aplica rotación finita de Rodrigues alrededor del eje de torsión para evitar el efecto cono artificial que produce la linealización en giros grandes.",
     helpAnimateDeform:
@@ -412,7 +412,7 @@ export const TRANSLATIONS = {
     helpGhostWireframe:
       "Overlays the undeformed wireframe mesh over the colored result. Keep off for a clean solid contour view.",
     helpExaggerateDeform:
-      "Real 1× deformation on stiff metals is tiny; enable this to visually amplify motion without altering stress results.",
+      "At the leftmost position (Real 1×) the mesh shows and animates the exact physical displacement. Slide right to visually exaggerate motion on stiff parts without changing computed stresses.",
     helpRotationalWarp:
       "Applies exact Rodrigues rotation around the torsion axis to eliminate linear-FEM radial cone flaring under large twist.",
     helpAnimateDeform:

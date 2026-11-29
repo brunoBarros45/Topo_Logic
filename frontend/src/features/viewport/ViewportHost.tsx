@@ -349,42 +349,57 @@ export function ViewportHost() {
                   </NativeSelect>
                 </div>
 
-                <div>
+                <div className="space-y-1">
                   <div className="flex items-center justify-between mb-0.5">
-                    <span>{t("deformScale")}:</span>
+                    <span className="flex items-center gap-1">
+                      <span>{t("deformScale")}:</span>
+                      <HelpTip topic={t("deformScale")} text={t("helpExaggerateDeform")} />
+                    </span>
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono-tech">
-                        {pp.deformMode === "real"
-                          ? t("deformReal")
-                          : pp.deformMode === "auto"
-                            ? `Auto (×${pp.lastAppliedScaleFactor.toFixed(1)})`
-                            : `${pp.deformScale.toFixed(0)}×`}
-                      </span>
                       {pp.deformMode !== "real" && (
-                        <button
-                          type="button"
-                          onClick={() => pp.setDeformMode("real")}
-                          className="rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[10px] hover:bg-slate-800 cursor-pointer"
-                        >
-                          1×
-                        </button>
+                        <span className="font-mono-tech text-[10px] text-amber-300">
+                          {pp.deformMode === "auto"
+                            ? `×${pp.lastAppliedScaleFactor.toFixed(1)}`
+                            : `${pp.deformScale.toFixed(0)}×`}
+                        </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => pp.setDeformMode("real")}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          pp.deformMode === "real"
+                            ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-slate-800"
+                        }`}
+                      >
+                        {t("deformReal")}
+                      </button>
                     </div>
                   </div>
                   <Slider
-                    min={0}
+                    min={1}
                     max={200}
                     step={1}
                     value={[
                       pp.deformMode === "real"
                         ? 1
                         : pp.deformMode === "auto"
-                          ? Math.min(200, Math.round(pp.lastAppliedScaleFactor))
-                          : pp.deformScale,
+                          ? Math.min(200, Math.max(2, Math.round(pp.lastAppliedScaleFactor)))
+                          : Math.max(1, pp.deformScale),
                     ]}
-                    onValueChange={([v]) => pp.setDeformScale(v)}
+                    onValueChange={([v]) => {
+                      if (v <= 1) {
+                        pp.setDeformMode("real");
+                      } else {
+                        pp.setDeformScale(v);
+                      }
+                    }}
                     aria-label={t("deformScale")}
                   />
+                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
+                    <span>{t("deformReal")}</span>
+                    <span>Exagerada →</span>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between">
