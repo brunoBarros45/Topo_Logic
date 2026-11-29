@@ -429,6 +429,12 @@ function EngineeringScene({
           })}
       </group>
 
+      {resource && !readOnly && (
+        <group rotation={isZUp ? [-Math.PI / 2, 0, 0] : [0, 0, 0]}>
+          <SectionBandPlanes3D resource={resource} />
+        </group>
+      )}
+
       {resource && (
         <gridHelper
           args={[Math.max(resource.radius * 4, 4), 16, "#334155", "#1e293b"]}
@@ -444,6 +450,88 @@ function EngineeringScene({
         <GizmoViewport axisColors={["#ef4444", "#22c55e", "#38bdf8"]} labelColor="white" />
       </GizmoHelper>
     </>
+  );
+}
+
+function SectionBandPlanes3D({ resource }: { resource: R3fMeshResource }) {
+  const band = useStudyBuilderStore((s) => s.bandSection);
+  if (!band.enabled) return null;
+
+  const [x0, y0, z0] = resource.boundsMin;
+  const [x1, y1, z1] = resource.boundsMax;
+  const dx = Math.max(x1 - x0, 1e-3);
+  const dy = Math.max(y1 - y0, 1e-3);
+  const dz = Math.max(z1 - z0, 1e-3);
+  const cx = 0.5 * (x0 + x1);
+  const cy = 0.5 * (y0 + y1);
+  const cz = 0.5 * (z0 + z1);
+
+  const axIdx = band.axis === "X" ? 0 : band.axis === "Y" ? 1 : 2;
+  const lo = resource.boundsMin[axIdx];
+  const hi = resource.boundsMax[axIdx];
+  const span = Math.max(hi - lo, 1e-4);
+  const h1 = lo + band.plane1Ratio * span;
+  const h2 = lo + band.plane2Ratio * span;
+  const bandThick = Math.max(h2 - h1, 1e-4);
+
+  let pos1: [number, number, number] = [cx, cy, h1];
+  let pos2: [number, number, number] = [cx, cy, h2];
+  let rot: [number, number, number] = [0, 0, 0];
+  let planeArgs: [number, number] = [dx * 1.25, dy * 1.25];
+  let boxPos: [number, number, number] = [cx, cy, 0.5 * (h1 + h2)];
+  let boxArgs: [number, number, number] = [dx * 1.06, dy * 1.06, bandThick];
+
+  if (band.axis === "Y") {
+    pos1 = [cx, h1, cz];
+    pos2 = [cx, h2, cz];
+    rot = [-Math.PI / 2, 0, 0];
+    planeArgs = [dx * 1.25, dz * 1.25];
+    boxPos = [cx, 0.5 * (h1 + h2), cz];
+    boxArgs = [dx * 1.06, bandThick, dz * 1.06];
+  } else if (band.axis === "X") {
+    pos1 = [h1, cy, cz];
+    pos2 = [h2, cy, cz];
+    rot = [0, Math.PI / 2, 0];
+    planeArgs = [dz * 1.25, dy * 1.25];
+    boxPos = [0.5 * (h1 + h2), cy, cz];
+    boxArgs = [bandThick, dy * 1.06, dz * 1.06];
+  }
+
+  return (
+    <group>
+      <mesh position={pos1} rotation={rot} raycast={() => null}>
+        <planeGeometry args={planeArgs} />
+        <meshBasicMaterial
+          color="#22c55e"
+          transparent
+          opacity={0.22}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+        <Edges color="#22c55e" raycast={() => null} />
+      </mesh>
+      <mesh position={pos2} rotation={rot} raycast={() => null}>
+        <planeGeometry args={planeArgs} />
+        <meshBasicMaterial
+          color="#f59e0b"
+          transparent
+          opacity={0.22}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+        <Edges color="#f59e0b" raycast={() => null} />
+      </mesh>
+      <mesh position={boxPos} raycast={() => null}>
+        <boxGeometry args={boxArgs} />
+        <meshBasicMaterial
+          color="#38bdf8"
+          wireframe
+          transparent
+          opacity={0.28}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
   );
 }
 

@@ -35,7 +35,11 @@ import {
   usePostProcessStore,
   type ScalarFieldName,
 } from "@/stores/postProcessStore";
-import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
+import {
+  useStudyBuilderStore,
+  compileSectionBand,
+  inferTorsionAxis,
+} from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function Step4CalculateResults() {
@@ -100,13 +104,14 @@ export function Step4CalculateResults() {
 
   const deformSwId = useId();
   const exaggerateSwId = useId();
+  const rotationalSwId = useId();
   const animSwId = useId();
 
   const activeMaterial =
     materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
 
   const hasGeometry = Boolean(activeGeometryId && activeMeshId);
-  const hasFixed = s.supports.length > 0;
+  const hasFixed = s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
   const hasLoad = s.loadCases.some((lc) => lc.loads.length > 0);
   const canSubmit = hasGeometry && hasFixed && hasLoad;
 
@@ -120,11 +125,24 @@ export function Step4CalculateResults() {
     load_cases: s.loadCases,
     element_type: elementType,
     solver_kind: s.solverKind,
+    section_band: compileSectionBand(
+      s.bandSection,
+      activeGeometry?.diagnostics.bounds ?? null,
+    ),
   });
 
   const handleCalculateFem = async () => {
     if (!canSubmit || !activeMesh) return;
     s.setStudyMode("static_fem");
+    pp.setActiveTorsionAxis(
+      inferTorsionAxis(
+        s.loadCases,
+        s.regions,
+        s.patchMetadata,
+        activeGeometry?.diagnostics.bounds ?? null,
+        s.bandSection,
+      ),
+    );
     const job = await femMutation.mutateAsync(
       buildPayloadBase(activeMesh.id, activeMesh.element_type),
     );
@@ -194,6 +212,15 @@ export function Step4CalculateResults() {
     setActiveGeometryId(promoted.id);
     setActiveMeshId(validatedMesh.id);
     s.setStudyMode("static_fem");
+    pp.setActiveTorsionAxis(
+      inferTorsionAxis(
+        s.loadCases,
+        s.regions,
+        s.patchMetadata,
+        promoted.diagnostics.bounds,
+        s.bandSection,
+      ),
+    );
     const femJob = await femMutation.mutateAsync({
       geometry_id: promoted.id,
       mesh_id: validatedMesh.id,
@@ -204,6 +231,7 @@ export function Step4CalculateResults() {
       load_cases: s.loadCases,
       element_type: validatedMesh.element_type,
       solver_kind: s.solverKind,
+      section_band: compileSectionBand(s.bandSection, promoted.diagnostics.bounds),
     });
     autoSwitchedJobRef.current = null;
     setActiveJobId(femJob.id);
@@ -496,6 +524,19 @@ export function Step4CalculateResults() {
                       value={[pp.visualAmplitudePct]}
                       onValueChange={([v]) => pp.setVisualAmplitudePct(v)}
                       aria-label="Visual deformation amplitude"
+                    />
+                  </div>
+                )}
+
+                {pp.activeTorsionAxis !== null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor={rotationalSwId} className="mb-0">
+                      {t("rotationalWarpLabel")}
+                    </Label>
+                    <Switch
+                      id={rotationalSwId}
+                      checked={pp.rotationalWarpEnabled}
+                      onCheckedChange={pp.setRotationalWarpEnabled}
                     />
                   </div>
                 )}

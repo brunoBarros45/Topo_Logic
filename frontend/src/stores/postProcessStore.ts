@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { ColormapName } from "@/engine/colormaps";
+import type { TorsionAxisSpec } from "@/engine/rotationalWarp";
 
 export type ScalarFieldName = "von_mises" | "displacement_magnitude" | "safety_factor";
 export type TopOptViewMode = "vti_isosurface" | "reconstructed_glb";
@@ -32,6 +33,8 @@ export interface PostProcessState {
   deformScale: number;
   lastAppliedScaleFactor: number;
   animateDeform: boolean;
+  rotationalWarpEnabled: boolean;
+  activeTorsionAxis: TorsionAxisSpec | null;
   showGhostWireframe: boolean;
   clipX: ClipAxisState;
   clipY: ClipAxisState;
@@ -52,6 +55,8 @@ export interface PostProcessState {
   setDeformScale: (scale: number) => void;
   setLastAppliedScaleFactor: (factor: number) => void;
   setAnimateDeform: (animate: boolean) => void;
+  setRotationalWarpEnabled: (enabled: boolean) => void;
+  setActiveTorsionAxis: (axis: TorsionAxisSpec | null) => void;
   setShowGhostWireframe: (show: boolean) => void;
   setClipAxis: (axis: "clipX" | "clipY" | "clipZ", patch: Partial<ClipAxisState>) => void;
   setDensityThreshold: (threshold: number) => void;
@@ -73,6 +78,8 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   deformScale: 10,
   lastAppliedScaleFactor: 1,
   animateDeform: false,
+  rotationalWarpEnabled: true,
+  activeTorsionAxis: null,
   showGhostWireframe: true,
   clipX: { enabled: false, ratio: 0.5 },
   clipY: { enabled: false, ratio: 0.5 },
@@ -93,6 +100,8 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   setDeformScale: (deformScale) => set({ deformScale, deformMode: "custom" }),
   setLastAppliedScaleFactor: (lastAppliedScaleFactor) => set({ lastAppliedScaleFactor }),
   setAnimateDeform: (animateDeform) => set({ animateDeform }),
+  setRotationalWarpEnabled: (rotationalWarpEnabled) => set({ rotationalWarpEnabled }),
+  setActiveTorsionAxis: (activeTorsionAxis) => set({ activeTorsionAxis }),
   setShowGhostWireframe: (showGhostWireframe) => set({ showGhostWireframe }),
   setClipAxis: (axis, patch) =>
     set((s) => ({

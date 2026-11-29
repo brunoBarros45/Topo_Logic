@@ -461,6 +461,19 @@ export function ViewportHost() {
                   />
                 </div>
 
+                {pp.activeTorsionAxis !== null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="pp-rot-warp" className="mb-0">
+                      {t("rotationalWarpLabel")}
+                    </Label>
+                    <Switch
+                      id="pp-rot-warp"
+                      checked={pp.rotationalWarpEnabled}
+                      onCheckedChange={pp.setRotationalWarpEnabled}
+                    />
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between">
                   <Label htmlFor="pp-ghost" className="mb-0">
                     {t("ghostWireframe")}

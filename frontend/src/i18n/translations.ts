@@ -125,6 +125,11 @@ export const TRANSLATIONS = {
     validateOptimizedFemBtn: "Validar resistencia (FEM) de pieza optimizada",
     largeDisplacementWarn:
       "Desplazamiento grande (>5% del tamaño de la pieza). El FEM lineal asume pequeñas rotaciones: en torsión fuerte esto genera una expansión radial artificial (√(1+θ²)) y supera el régimen elástico.",
+    rotationalWarpLabel: "Corrección rotacional en torsión (sin efecto cono)",
+    bandSectionTitle: "Seccionar por Franja (2 planos)",
+    bandPlane1: "Plano 1 (Base fija)",
+    bandPlane2: "Plano 2 (Cabezal carga)",
+    bandApplyUpperLoad: "Aplicar fuerza/torque en tapa superior (arriba del Plano 2)",
   },
   en: {
     appName: "Topo_Logic",
@@ -249,6 +254,11 @@ export const TRANSLATIONS = {
     validateOptimizedFemBtn: "Validate optimized part (FEM)",
     largeDisplacementWarn:
       "Large displacement (>5% of part size). Linear FEM assumes small rotations: severe torsion produces artificial radial expansion (√(1+θ²)) and exceeds the elastic regime.",
+    rotationalWarpLabel: "Rotational torsion warp (no cone artifact)",
+    bandSectionTitle: "2-Plane Section Band",
+    bandPlane1: "Plane 1 (Fixed base)",
+    bandPlane2: "Plane 2 (Load head)",
+    bandApplyUpperLoad: "Apply force/torque on upper cap (above Plane 2)",
   },
 } as const;
 

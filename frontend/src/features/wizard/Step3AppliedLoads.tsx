@@ -8,6 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { useGeometriesQuery } from "@/api/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -26,15 +27,20 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function Step3AppliedLoads() {
   const t = useT();
-  const { setViewportMode } = useWorkspaceStore();
+  const { activeProjectId, activeGeometryId, setViewportMode } = useWorkspaceStore();
+  const geometriesQuery = useGeometriesQuery(activeProjectId);
+  const activeGeometry =
+    geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
   const {
     regions,
     simpleLoads,
+    bandSection,
     pickIntent,
     selectedLoadRegionId,
     setPickIntent,
     setHighlightedRegionId,
     setSelectedLoadRegionId,
+    addUpperCapLoad,
     updateSimpleLoad,
     removeRegion,
   } = useStudyBuilderStore();
@@ -97,6 +103,23 @@ export function Step3AppliedLoads() {
         <Crosshair className="h-4 w-4" aria-hidden="true" />
         <span>{isPickingLoad ? "Tocá una cara en el 3D..." : t("pickLoadBtn")}</span>
       </Button>
+
+      {bandSection.enabled && activeGeometry && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full border-sky-500/40 text-sky-300 hover:bg-sky-500/15 text-[11px]"
+          onClick={() => {
+            setViewportMode("setup");
+            setPickIntent(null);
+            addUpperCapLoad(activeGeometry.diagnostics.bounds);
+          }}
+          data-testid="band-apply-upper-load-btn"
+        >
+          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="truncate">{t("bandApplyUpperLoad")}</span>
+        </Button>
+      )}
 
       {entries.length > 0 && (
         <ul className="space-y-1.5">

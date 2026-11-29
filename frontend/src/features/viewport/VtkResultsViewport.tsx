@@ -18,6 +18,7 @@ import {
   type CameraPose,
 } from "@/engine/cameraBridge";
 import { applyColormapToTransferFunction } from "@/engine/colormaps";
+import { applyDisplacementWarp } from "@/engine/rotationalWarp";
 import { sceneRegistry } from "@/engine/sceneRegistry";
 import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -91,6 +92,8 @@ export function VtkResultsViewport({
     visualAmplitudePct,
     deformScale,
     animateDeform,
+    rotationalWarpEnabled,
+    activeTorsionAxis,
     showGhostWireframe,
     clipX,
     clipY,
@@ -380,9 +383,13 @@ export function VtkResultsViewport({
     setLastAppliedScaleFactor(targetFactor);
 
     const applyScale = (factor: number) => {
-      for (let i = 0; i < buf.length; i++) {
-        buf[i] = basePoints[i] + factor * displacement[i];
-      }
+      applyDisplacementWarp(
+        basePoints,
+        displacement,
+        buf,
+        factor,
+        rotationalWarpEnabled ? activeTorsionAxis : null,
+      );
       rt.warpedPoints.setData(buf, 3);
       rt.warpedPoints.modified();
       rt.warpedPoly.modified();
@@ -413,6 +420,8 @@ export function VtkResultsViewport({
     visualAmplitudePct,
     deformScale,
     animateDeform,
+    rotationalWarpEnabled,
+    activeTorsionAxis,
     setLastAppliedScaleFactor,
   ]);
 
