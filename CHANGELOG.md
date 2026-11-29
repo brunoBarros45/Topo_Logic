@@ -4,6 +4,23 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0-alpha] - 2026-11-28 — Phase 4.5: Simple/Advanced UX Redesign, Small-Part Meshing & Torque Loads
+
+### Added
+- **Pure Domain & FEM Engine (`TorqueLoad`, `SurfacePatchSelector`, `MeshQuality`)**:
+  - Added `SurfacePatchSelector` (`scipy.spatial.cKDTree` projection from smooth CAD surface samples onto `C3D10`, `C3D4`, and `H8` meshes) and `TorqueLoad` (pure area-weighted tangential torsional couple with zero net force).
+  - Added scale-invariant `recommend_element_size` (`coarse`, `medium`, `fine`, `ultra` based on $2V/A$ characteristic thickness, supporting millimeter and meter parts cleanly).
+  - Vectorized `C3D4` and `C3D10` stiffness assembly and nodal stress recovery in NumPy (`elasticity.py`, `postprocess.py`).
+- **Dual Meshing & Standalone Gmsh Discovery**:
+  - Upgraded `GmshCliMesher` (`discover_gmsh_executable`, primary `ClassifySurfaces` + `Mesh.HighOrderOptimize = 2` with discrete fallback, vectorized MSH2 parser & boundary extractor) for smooth conformal `C3D10` FEM meshes while preserving strict MIT core licensing.
+  - Upgraded `VoxelH8Mesher` with `2×2×2` supersampling for thin walls and 6-connectivity island filtering (`scipy.ndimage.label`).
+- **API Capability Discovery & Quality Presets**:
+  - `GET /api/v1/health` exposes `gmsh_available` and `supported_elements`.
+  - `POST /api/v1/projects/{id}/meshes` accepts optional `quality` preset and returns `volume_fidelity_percent`.
+- **Total Frontend UX Redesign (`Simple Mode` Default + `Advanced Mode`)**:
+  - Auto-created default project on launch + 4-step **Simple Wizard** (`Part & Material -> Fixed Faces -> Loads & Torque -> Results`) with quality preset buttons, 1-click hover-preview face picking, Compression / Tension / Shear / Torque (`kg`, `N`, `kN`, `MPa`, `N·m`, `kg·cm`, `N·mm`), `Flip direction` toggle, 3D arrow/torque-ring glyphs (`LoadGlyphs3D`), safety-factor traffic-light card, and `Modo Simple` / `Modo Avanzado` switch.
+  - Fixed VTK.js deformation rendering bugs: independent `vtkPoints` buffer keeping ghost wireframe immutable, `Z_up` camera alignment, clipping range refresh, and bbox-normalized auto visual scaling (`Auto (Visual)` / `Real (1×)`).
+
 ## [0.4.0-alpha] - 2026-11-19 — Milestone 4: Binary Exchange Formats, Multi-Format CAD & Web Frontend
 
 ### Added

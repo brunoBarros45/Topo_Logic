@@ -117,3 +117,18 @@ Para desacoplar el motor numérico Python del navegador sin serializar mallas ma
 4. **Higiene de Memoria Off-React:**
    - Todos los `ArrayBuffer`, `Float32Array`, geometrías Three.js/BVH y objetos VTK.js viven fuera del estado global React/Zustand dentro de un registro controlado LRU (`SceneResourceRegistry`) con liberación explícita `.dispose()` / `.delete()`.
 
+---
+
+## 6. Mejoras de Usabilidad, Mallado Invariante a Escala y Torque (Fase 4.5 Operativa)
+
+1. **Tamaño de Malla Invariante a la Escala (`recommend_element_size`)**:
+   - Calcula el espesor característico $t_{\text{est}} = \min(2 V / A, \min(L_x, L_y, L_z))$ sin mínimos físicos fijos (`0.5`), adaptando los 4 niveles de calidad (`coarse`, `medium`, `fine`, `ultra`) desde piezas milimétricas de `1 mm` o modelos en metros hasta grandes estructuras.
+2. **Mallador Dual Mejorado**:
+   - **Gmsh CLI (`C3D10` / `C3D4`)**: reparametrización `ClassifySurfaces` + `CreateGeometry` + `Mesh.HighOrderOptimize = 2` (con *fallback* discreto automático).
+   - **VoxelH8Mesher (`H8`)**: *supersampling* `2×2×2` por vóxel para paredes delgadas y filtrado de conectividad 6 (`scipy.ndimage.label`) para eliminar islas flotantes.
+3. **Proyección de Caras CAD (`SurfacePatchSelector`) y Torque Puro (`TorqueLoad`)**:
+   - Empareja muestras $(p_i, \hat{n}_i)$ de caras seleccionadas sobre el CAD suave con triángulos de la malla volumétrica vía `cKDTree`.
+   - `TorqueLoad` aplica un par torsor neto $\mathbf{f}_i = \frac{T}{\sum w_j \|\mathbf{r}_j\|^2} w_i (\hat{\mathbf{a}} \times \mathbf{r}_i)$ con fuerza resultante nula ($\sum \mathbf{f}_i = \mathbf{0}$).
+4. **Correcciones del Visor de Deformación `VTK.js`**:
+   - Separación explícita de `vtkPoints` entre la malla deformada y el *wireframe* fantasma indeformado, auto-escalado proporcional a la diagonal de la pieza y alineación de cámara con `axisConvention` (`+Z Up` / `+Y Up`).
+

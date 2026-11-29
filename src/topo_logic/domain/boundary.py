@@ -69,8 +69,39 @@ class CadFaceTagSelector:
             raise DomainValidationError("CadFaceTagSelector requires non-empty face tags.")
 
 
+@dataclass(frozen=True)
+class SurfacePatchSelector:
+    """Select mesh boundary triangles near sampled CAD surface points and normals."""
+
+    sample_points: tuple[tuple[float, float, float], ...]
+    sample_normals: tuple[tuple[float, float, float], ...]
+    search_radius: float
+
+    def __post_init__(self) -> None:
+        if not self.sample_points:
+            raise DomainValidationError("SurfacePatchSelector requires at least one sample point.")
+        if len(self.sample_points) != len(self.sample_normals):
+            raise DomainValidationError(
+                "SurfacePatchSelector sample_points and sample_normals must have identical lengths."
+            )
+        for pt in self.sample_points:
+            if not all(math.isfinite(v) for v in pt):
+                raise DomainValidationError("SurfacePatchSelector sample_points must be finite.")
+        for normal in self.sample_normals:
+            if not all(math.isfinite(v) for v in normal):
+                raise DomainValidationError("SurfacePatchSelector sample_normals must be finite.")
+        if not math.isfinite(self.search_radius) or self.search_radius <= 0.0:
+            raise DomainValidationError(
+                "SurfacePatchSelector search_radius must be finite and strictly positive."
+            )
+
+
 RegionSelector = (
-    TriangleSetSelector | PlaneSelector | BoundingBoxSelector | CadFaceTagSelector
+    TriangleSetSelector
+    | PlaneSelector
+    | BoundingBoxSelector
+    | CadFaceTagSelector
+    | SurfacePatchSelector
 )
 
 
@@ -144,7 +175,31 @@ class PressureLoad:
             raise DomainValidationError("PressureLoad magnitude must be finite and non-zero.")
 
 
-LoadDefinition = ForceLoad | PressureLoad
+@dataclass(frozen=True)
+class TorqueLoad:
+    """Pure torsional moment distributed tangentially over a surface region (zero net force)."""
+
+    region_id: str
+    torque_magnitude: float
+    axis: tuple[float, float, float] | None = None
+    origin: tuple[float, float, float] | None = None
+
+    def __post_init__(self) -> None:
+        if not self.region_id.strip():
+            raise DomainValidationError("TorqueLoad region_id must not be empty.")
+        if not math.isfinite(self.torque_magnitude) or self.torque_magnitude == 0.0:
+            raise DomainValidationError("TorqueLoad torque_magnitude must be finite and non-zero.")
+        if self.axis is not None:
+            if not all(math.isfinite(v) for v in self.axis):
+                raise DomainValidationError("TorqueLoad axis components must be finite.")
+            ax, ay, az = self.axis
+            if math.sqrt(ax * ax + ay * ay + az * az) <= 0.0:
+                raise DomainValidationError("TorqueLoad axis must have non-zero length.")
+        if self.origin is not None and not all(math.isfinite(v) for v in self.origin):
+            raise DomainValidationError("TorqueLoad origin coordinates must be finite.")
+
+
+LoadDefinition = ForceLoad | PressureLoad | TorqueLoad
 
 
 @dataclass(frozen=True)

@@ -64,6 +64,7 @@ export function StudyBuilderPanel() {
   const [planeNormX, setPlaneNormX] = useState("1");
   const [planeNormZ, setPlaneNormZ] = useState("0");
   const [forceZ, setForceZ] = useState("-500");
+  const [torqueNm, setTorqueNm] = useState("10");
   const [zoneType, setZoneType] = useState<DesignZoneType>("passive_solid");
 
   const modeId = useId();
@@ -397,6 +398,33 @@ export function StudyBuilderPanel() {
             </div>
           </div>
 
+          <div className="flex items-center gap-1.5">
+            <Input
+              type="number"
+              step="any"
+              value={torqueNm}
+              aria-label="Torque Nm"
+              onChange={(e) => setTorqueNm(e.target.value)}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!resolvedRegionId}
+              onClick={() => {
+                const lcId = s.loadCases[0]?.id ?? "lc-1";
+                const nm = Number(torqueNm) || 10;
+                const val = s.unitSystem === "mm_N_MPa" ? nm * 1000 : nm;
+                s.addLoad(lcId, {
+                  kind: "torque",
+                  region_id: resolvedRegionId,
+                  torque_magnitude: val,
+                });
+              }}
+            >
+              + Torque (N·m)
+            </Button>
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {s.supports.map((sup, i) => (
               <Badge key={`${sup.region_id}-${i}`} variant="success">
@@ -417,7 +445,9 @@ export function StudyBuilderPanel() {
                   <span>
                     {ld.kind === "force"
                       ? `F[${ld.force_vector.join(",")}]`
-                      : `P=${ld.magnitude}`}
+                      : ld.kind === "torque"
+                        ? `T=${ld.torque_magnitude.toFixed(1)}`
+                        : `P=${ld.magnitude}`}
                   </span>
                   <button
                     type="button"

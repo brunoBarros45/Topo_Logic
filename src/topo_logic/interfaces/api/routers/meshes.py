@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response, status
 
-from topo_logic.application.use_cases import GenerateMeshUseCase
+from topo_logic.application.use_cases import GenerateMeshUseCase, IngestGeometryUseCase
 from topo_logic.infrastructure.exporters import (
     export_mesh_surface_vtp,
     export_volume_surface_to_glb,
 )
 from topo_logic.infrastructure.mesh import deserialize_volume_mesh, extract_surface_arrays
-from topo_logic.interfaces.api.dependencies import get_generate_mesh_use_case
+from topo_logic.interfaces.api.dependencies import (
+    get_generate_mesh_use_case,
+    get_ingest_geometry_use_case,
+)
 from topo_logic.interfaces.api.schemas import (
     MeshGenerateRequest,
     MeshSurfaceResponse,
@@ -18,6 +21,13 @@ from topo_logic.interfaces.api.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["meshes"])
+
+
+def _compute_volume_fidelity(mesh_volume: float, geometry_volume: float) -> float | None:
+    if geometry_volume <= 0.0:
+        return None
+    fidelity = 100.0 * (1.0 - abs(mesh_volume - geometry_volume) / geometry_volume)
+    return round(max(0.0, min(100.0, fidelity)), 1)
 
 
 @router.post(
@@ -29,6 +39,7 @@ def generate_mesh(
     project_id: str,
     body: MeshGenerateRequest,
     generate_mesh_uc: GenerateMeshUseCase = Depends(get_generate_mesh_use_case),  # noqa: B008
+    ingest_uc: IngestGeometryUseCase = Depends(get_ingest_geometry_use_case),  # noqa: B008
 ) -> VolumeMeshResponse:
     """Generate a volumetric H8 (or Gmsh C3D4/C3D10) mesh from a watertight STL."""
     summary = generate_mesh_uc.execute(
@@ -36,18 +47,30 @@ def generate_mesh(
         geometry_id=body.geometry_id,
         element_type=body.element_type,
         target_element_size=body.target_element_size,
+        quality=body.quality,
     )
-    return VolumeMeshResponse.from_domain(summary)
+    geom = ingest_uc.get_geometry(body.geometry_id)
+    fidelity = _compute_volume_fidelity(summary.total_volume, geom.diagnostics.volume)
+    return VolumeMeshResponse.from_domain(summary, volume_fidelity_percent=fidelity)
 
 
 @router.get("/projects/{project_id}/meshes", response_model=list[VolumeMeshResponse])
 def list_project_meshes(
     project_id: str,
     generate_mesh_uc: GenerateMeshUseCase = Depends(get_generate_mesh_use_case),  # noqa: B008
+    ingest_uc: IngestGeometryUseCase = Depends(get_ingest_geometry_use_case),  # noqa: B008
 ) -> list[VolumeMeshResponse]:
     """List all volumetric meshes belonging to a project."""
+    geom_volumes = {
+        g.id: g.diagnostics.volume for g in ingest_uc.list_project_geometries(project_id)
+    }
     return [
-        VolumeMeshResponse.from_domain(item)
+        VolumeMeshResponse.from_domain(
+            item,
+            volume_fidelity_percent=_compute_volume_fidelity(
+                item.total_volume, geom_volumes.get(item.geometry_id, 0.0)
+            ),
+        )
         for item in generate_mesh_uc.list_project_meshes(project_id)
     ]
 
@@ -56,9 +79,13 @@ def list_project_meshes(
 def get_mesh(
     mesh_id: str,
     generate_mesh_uc: GenerateMeshUseCase = Depends(get_generate_mesh_use_case),  # noqa: B008
+    ingest_uc: IngestGeometryUseCase = Depends(get_ingest_geometry_use_case),  # noqa: B008
 ) -> VolumeMeshResponse:
     """Retrieve metadata for a volumetric mesh."""
-    return VolumeMeshResponse.from_domain(generate_mesh_uc.get_mesh(mesh_id))
+    summary = generate_mesh_uc.get_mesh(mesh_id)
+    geom = ingest_uc.get_geometry(summary.geometry_id)
+    fidelity = _compute_volume_fidelity(summary.total_volume, geom.diagnostics.volume)
+    return VolumeMeshResponse.from_domain(summary, volume_fidelity_percent=fidelity)
 
 
 @router.get("/meshes/{mesh_id}/surface", response_model=MeshSurfaceResponse)

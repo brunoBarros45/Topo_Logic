@@ -13,7 +13,10 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    include: ["@kitware/vtk.js > xmlbuilder2"],
+    include: [
+      "@kitware/vtk.js > xmlbuilder2",
+      "@kitware/vtk.js/Common/Core/Points",
+    ],
   },
   build: {
     target: "es2022",

@@ -5,6 +5,7 @@ from __future__ import annotations
 from topo_logic.infrastructure.mesh.gmsh_cli_mesher import (
     CompositeVolumetricMesher,
     GmshCliMesher,
+    discover_gmsh_executable,
     extract_tet_boundary_faces,
     extract_tet_boundary_triangles,
     parse_msh2_text,
@@ -35,6 +36,7 @@ __all__ = [
     "VolumeMeshData",
     "VoxelH8Mesher",
     "deserialize_volume_mesh",
+    "discover_gmsh_executable",
     "extract_surface_arrays",
     "extract_tet_boundary_faces",
     "extract_tet_boundary_triangles",

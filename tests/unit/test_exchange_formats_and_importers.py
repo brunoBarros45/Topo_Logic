@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import shutil
 import struct
 import xml.etree.ElementTree as ET
 import zlib
@@ -196,7 +195,10 @@ def test_multi_format_importers_obj_ply_and_step(monkeypatch: pytest.MonkeyPatch
         assert parsed.volume == pytest.approx(960.0, rel=1e-4)
 
     # Missing Gmsh CLI raises actionable DomainValidationError
-    monkeypatch.setattr(shutil, "which", lambda _exe: None)
+    monkeypatch.setattr(
+        "topo_logic.infrastructure.mesh.multi_format_importer.discover_gmsh_executable",
+        lambda _exe="gmsh": None,
+    )
     step_importer = GmshStepImporter()
     with pytest.raises(DomainValidationError, match="Gmsh CLI"):
         step_importer.extract_surface_stl(
@@ -208,7 +210,10 @@ def test_multi_format_importers_obj_ply_and_step(monkeypatch: pytest.MonkeyPatch
         )
 
     # Mocked Gmsh CLI subprocess converts STEP -> binary STL cleanly
-    monkeypatch.setattr(shutil, "which", lambda _exe: "C:/mock/gmsh.exe")
+    monkeypatch.setattr(
+        "topo_logic.infrastructure.mesh.multi_format_importer.discover_gmsh_executable",
+        lambda _exe="gmsh": "C:/mock/gmsh.exe",
+    )
     fake_stl = make_cube_stl_bytes(5.0, binary=True)
 
     class _Proc:

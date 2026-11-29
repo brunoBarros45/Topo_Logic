@@ -1,0 +1,439 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Play,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useId, useRef } from "react";
+
+import {
+  useFemSummaryQuery,
+  useGenerateMeshMutation,
+  useJobsQuery,
+  useMaterialsQuery,
+  useMeshesQuery,
+  useSubmitFemMutation,
+  useSubmitTopOptMutation,
+  useTopOptSummaryQuery,
+} from "@/api/queries";
+import { useJobStream } from "@/api/useJobStream";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/input";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { useT } from "@/i18n/useT";
+import {
+  usePostProcessStore,
+  type ScalarFieldName,
+} from "@/stores/postProcessStore";
+import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+
+export function Step4CalculateResults() {
+  const t = useT();
+  const {
+    activeProjectId,
+    activeGeometryId,
+    activeMeshId,
+    activeJobId,
+    meshQuality,
+    setActiveMeshId,
+    setActiveJobId,
+    setViewportMode,
+    setWizardStep,
+    announce,
+  } = useWorkspaceStore();
+
+  const s = useStudyBuilderStore();
+  const pp = usePostProcessStore();
+
+  const meshesQuery = useMeshesQuery(activeProjectId);
+  const jobsQuery = useJobsQuery(activeProjectId);
+  const materialsQuery = useMaterialsQuery(s.unitSystem);
+  const meshMutation = useGenerateMeshMutation(activeProjectId);
+  const femMutation = useSubmitFemMutation(activeProjectId);
+  const topoptMutation = useSubmitTopOptMutation(activeProjectId);
+
+  const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
+  const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
+  const liveStream = useJobStream(
+    activeJobId,
+    activeProjectId,
+    activeJob?.status ?? null,
+  );
+
+  const isCompleted = activeJob?.status === "completed";
+  const isFemCompleted = isCompleted && activeJob?.study_type === "static_fem";
+  const isTopOptCompleted =
+    isCompleted && activeJob?.study_type === "topology_optimization";
+
+  const femSummary = useFemSummaryQuery(activeJobId, isFemCompleted);
+  const topoptSummary = useTopOptSummaryQuery(activeJobId, isTopOptCompleted);
+
+  const autoSwitchedJobRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      activeJobId &&
+      isCompleted &&
+      autoSwitchedJobRef.current !== activeJobId
+    ) {
+      autoSwitchedJobRef.current = activeJobId;
+      setViewportMode("results");
+    }
+  }, [activeJobId, isCompleted, setViewportMode]);
+
+  const deformSwId = useId();
+  const animSwId = useId();
+
+  const activeMaterial =
+    materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
+
+  const hasGeometry = Boolean(activeGeometryId && activeMeshId);
+  const hasFixed = s.supports.length > 0;
+  const hasLoad = s.loadCases.some((lc) => lc.loads.length > 0);
+  const canSubmit = hasGeometry && hasFixed && hasLoad;
+
+  const buildPayloadBase = (meshId: string, elementType: "H8" | "C3D4" | "C3D10") => ({
+    geometry_id: activeGeometryId!,
+    mesh_id: meshId,
+    unit_system: s.unitSystem,
+    material: { preset_id: s.materialPresetId },
+    regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
+    supports: s.supports,
+    load_cases: s.loadCases,
+    element_type: elementType,
+    solver_kind: s.solverKind,
+  });
+
+  const handleCalculateFem = async () => {
+    if (!canSubmit || !activeMesh) return;
+    s.setStudyMode("static_fem");
+    const job = await femMutation.mutateAsync(
+      buildPayloadBase(activeMesh.id, activeMesh.element_type),
+    );
+    autoSwitchedJobRef.current = null;
+    setActiveJobId(job.id);
+    announce(`FEM started: ${job.id}`);
+  };
+
+  const handleCalculateTopOpt = async () => {
+    if (!canSubmit || !activeMesh || !activeGeometryId) return;
+    s.setStudyMode("topology_optimization");
+    let targetMeshId = activeMesh.id;
+    if (activeMesh.element_type !== "H8") {
+      const h8Mesh = await meshMutation.mutateAsync({
+        geometryId: activeGeometryId,
+        elementType: "H8",
+        quality: meshQuality,
+      });
+      targetMeshId = h8Mesh.id;
+      setActiveMeshId(h8Mesh.id);
+    }
+    const job = await topoptMutation.mutateAsync({
+      ...buildPayloadBase(targetMeshId, "H8"),
+      target_volume_fraction: s.targetVolumeFraction,
+      penalty: s.penalty,
+      e_min_ratio: 1e-9,
+      filter_kind: s.filterKind,
+      filter_radius_ratio: s.filterRadiusRatio,
+      optimizer_kind: s.optimizerKind,
+      move_limit: s.moveLimit,
+      max_iterations: s.maxIterations,
+      convergence_tol: 0.01,
+      use_continuation: s.useContinuation,
+      stress_constraint: s.stressConstraint,
+      design_zones: s.designZones,
+    });
+    autoSwitchedJobRef.current = null;
+    setActiveJobId(job.id);
+    announce(`TopOpt started: ${job.id}`);
+  };
+
+  const busy =
+    meshMutation.isPending ||
+    femMutation.isPending ||
+    topoptMutation.isPending ||
+    (activeJob !== null &&
+      !["completed", "cancelled", "failed"].includes(
+        liveStream.status ?? activeJob.status,
+      ));
+
+  const primaryLc = femSummary.data?.load_case_results[0] ?? null;
+  const sf = primaryLc?.min_safety_factor ?? null;
+  const safetyStatus =
+    sf === null
+      ? null
+      : sf >= 2.0
+        ? { label: t("safetySafe"), variant: "success" as const, Icon: CheckCircle2 }
+        : sf >= 1.0
+          ? { label: t("safetyWarn"), variant: "warning" as const, Icon: AlertTriangle }
+          : { label: t("safetyDanger"), variant: "destructive" as const, Icon: ShieldAlert };
+
+  const activeError =
+    meshMutation.error ?? femMutation.error ?? topoptMutation.error;
+
+  const triggerDownload = (href: string) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Checklist if missing something */}
+      {!canSubmit && (
+        <Card className="space-y-1.5 text-xs">
+          <CardTitle>Antes de calcular</CardTitle>
+          {!hasGeometry && (
+            <button
+              type="button"
+              onClick={() => setWizardStep(1)}
+              className="block w-full text-left text-amber-300 underline cursor-pointer"
+            >
+              • Faltan la pieza y malla (Paso 1)
+            </button>
+          )}
+          {!hasFixed && (
+            <button
+              type="button"
+              onClick={() => setWizardStep(2)}
+              className="block w-full text-left text-amber-300 underline cursor-pointer"
+            >
+              • Falta elegir al menos 1 cara fija (Paso 2)
+            </button>
+          )}
+          {!hasLoad && (
+            <button
+              type="button"
+              onClick={() => setWizardStep(3)}
+              className="block w-full text-left text-amber-300 underline cursor-pointer"
+            >
+              • Falta aplicar una fuerza o torque (Paso 3)
+            </button>
+          )}
+        </Card>
+      )}
+
+      {/* Primary Action Card */}
+      <Card className="space-y-2.5">
+        <Button
+          className="w-full h-9 text-xs"
+          disabled={!canSubmit || busy}
+          onClick={() => void handleCalculateFem()}
+          data-testid="wizard-run-fem-btn"
+        >
+          <Play className="h-4 w-4" aria-hidden="true" />
+          <span>{busy ? "Calculando..." : t("calcFemBtn")}</span>
+        </Button>
+
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span>Peso objetivo TopOpt:</span>
+            <span className="font-mono-tech font-semibold">
+              {(s.targetVolumeFraction * 100).toFixed(0)}%
+            </span>
+          </div>
+          <Slider
+            min={0.2}
+            max={0.8}
+            step={0.05}
+            value={[s.targetVolumeFraction]}
+            onValueChange={([v]) => s.setTopOptField("targetVolumeFraction", v)}
+            aria-label={t("targetVolume")}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            disabled={!canSubmit || busy}
+            onClick={() => void handleCalculateTopOpt()}
+            data-testid="wizard-run-topopt-btn"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            <span>{t("calcTopOptBtn")}</span>
+          </Button>
+        </div>
+
+        {activeError && (
+          <div
+            role="alert"
+            className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[11px] text-red-400"
+          >
+            {activeError.message}
+          </div>
+        )}
+
+        {activeJob && (
+          <div className="space-y-1 text-[11px]">
+            <div className="flex items-center justify-between font-mono-tech">
+              <span>{(liveStream.status ?? activeJob.status).toUpperCase()}</span>
+              <span>
+                {Math.round((liveStream.progress || activeJob.progress) * 100)}%
+              </span>
+            </div>
+            <progress
+              value={liveStream.progress || activeJob.progress}
+              max={1}
+              className="h-1.5 w-full overflow-hidden rounded accent-[var(--accent-primary)]"
+            />
+          </div>
+        )}
+      </Card>
+
+      {/* Safety Semaphore & Simple Deformation Controls */}
+      {isFemCompleted && primaryLc && (
+        <Card className="space-y-3" data-testid="wizard-fem-results-card">
+          {safetyStatus && (
+            <div className="flex items-center justify-between">
+              <Badge variant={safetyStatus.variant}>
+                <safetyStatus.Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{safetyStatus.label}</span>
+              </Badge>
+              <span className="font-mono-tech text-xs font-semibold">
+                SF: {primaryLc.min_safety_factor.toFixed(2)}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 text-[11px] rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2">
+            <div>
+              <div className="text-[var(--text-muted)]">Tensión máx.</div>
+              <div className="font-mono-tech font-semibold text-xs">
+                {primaryLc.von_mises_stats.max_value.toFixed(1)}{" "}
+                {primaryLc.von_mises_stats.unit}
+              </div>
+              {activeMaterial && (
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  Lím: {activeMaterial.yield_strength} {activeMaterial.stress_unit}
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="text-[var(--text-muted)]">Deformación máx.</div>
+              <div className="font-mono-tech font-semibold text-xs">
+                {primaryLc.displacement_stats.max_value.toPrecision(3)}{" "}
+                {primaryLc.displacement_stats.unit}
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)]">
+                Visual ×{pp.lastAppliedScaleFactor.toFixed(1)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                ["von_mises", "Tensiones"],
+                ["displacement_magnitude", "Deformación"],
+                ["safety_factor", "Seguridad"],
+              ] as [ScalarFieldName, string][]
+            ).map(([field, label]) => (
+              <Button
+                key={field}
+                variant={pp.scalarField === field ? "default" : "secondary"}
+                size="sm"
+                onClick={() => pp.setScalarField(field)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
+            <div className="flex items-center justify-between">
+              <Label htmlFor={deformSwId} className="mb-0">
+                {t("showDeform")}
+              </Label>
+              <Switch
+                id={deformSwId}
+                checked={pp.deformEnabled}
+                onCheckedChange={pp.setDeformEnabled}
+              />
+            </div>
+
+            {pp.deformEnabled && (
+              <>
+                <div className="flex gap-1.5">
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    variant={pp.deformMode === "auto" ? "default" : "outline"}
+                    onClick={() => pp.setDeformMode("auto")}
+                  >
+                    {t("deformAuto")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    variant={pp.deformMode === "real" ? "default" : "outline"}
+                    onClick={() => pp.setDeformMode("real")}
+                  >
+                    {t("deformReal")}
+                  </Button>
+                </div>
+
+                {pp.deformMode === "auto" && (
+                  <div>
+                    <div className="flex justify-between mb-0.5 text-[var(--text-muted)]">
+                      <span>Amplitud visual:</span>
+                      <span className="font-mono-tech">{pp.visualAmplitudePct}%</span>
+                    </div>
+                    <Slider
+                      min={0}
+                      max={25}
+                      step={1}
+                      value={[pp.visualAmplitudePct]}
+                      onValueChange={([v]) => pp.setVisualAmplitudePct(v)}
+                      aria-label="Visual deformation amplitude"
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between">
+                  <Label htmlFor={animSwId} className="mb-0">
+                    {t("animateDeform")}
+                  </Label>
+                  <Switch
+                    id={animSwId}
+                    checked={pp.animateDeform}
+                    onCheckedChange={pp.setAnimateDeform}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {isTopOptCompleted && topoptSummary.data && activeJobId && (
+        <Card className="space-y-2 text-xs">
+          <CardTitle>Pieza Optimizada</CardTitle>
+          {topoptSummary.data.weight_savings && (
+            <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-2 text-emerald-300 font-mono-tech">
+              Masa ahorrada: {topoptSummary.data.weight_savings.mass_saved_g.toFixed(1)} g
+              (−{topoptSummary.data.weight_savings.mass_reduction_percent.toFixed(1)}%)
+            </div>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            onClick={() =>
+              triggerDownload(`/api/v1/jobs/${activeJobId}/reconstructed-stl`)
+            }
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t("downloadStl")}</span>
+          </Button>
+        </Card>
+      )}
+    </div>
+  );
+}

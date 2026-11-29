@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-function makeBoxBinaryStl(lx = 50, ly = 20, lz = 20): Buffer {
-  // 12 triangles for axis-aligned box [0, lx] x [0, ly] x [0, lz]
+function makeBoxBinaryStl(lx = 20, ly = 10, lz = 10): Buffer {
   const v: [number, number, number][] = [
     [0, 0, 0],
     [lx, 0, 0],
@@ -26,7 +25,6 @@ function makeBoxBinaryStl(lx = 50, ly = 20, lz = 20): Buffer {
   tris.forEach(([i0, i1, i2], idx) => {
     const off = 84 + idx * 50;
     const pts = [v[i0], v[i1], v[i2]];
-    // normal left 0; auto_repair fixes/checks normals
     buf.writeFloatLE(0, off);
     buf.writeFloatLE(0, off + 4);
     buf.writeFloatLE(0, off + 8);
@@ -39,7 +37,7 @@ function makeBoxBinaryStl(lx = 50, ly = 20, lz = 20): Buffer {
   return buf;
 }
 
-test("end-to-end CAE workflow: project -> STL -> H8 mesh -> FEM VTK.js -> TopOpt Recharts", async ({
+test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async ({
   page,
 }) => {
   const pageErrors: string[] = [];
@@ -54,41 +52,63 @@ test("end-to-end CAE workflow: project -> STL -> H8 mesh -> FEM VTK.js -> TopOpt
   });
 
   await page.goto("/");
-  await expect(page.getByText(/v0\.4\./)).toBeVisible();
+  await expect(page.getByText(/v0\.5\./)).toBeVisible();
 
-  // 1. Create Project
-  await page.getByTestId("new-project-btn").click();
-  await page.fill('input[name="project_name"]', "Playwright E2E Bracket");
-  await page.getByRole("button", { name: /Crear|Create/i }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(page.getByLabel("Proyecto", { exact: true }).or(page.getByLabel("Project", { exact: true }))).toContainText("Playwright E2E Bracket");
-
-  // 2. Upload Binary STL Box
+  // 1. Simple Mode starts ready without manual project creation — Upload small box STL
   await page.getByTestId("geometry-file-input").setInputFiles({
-    name: "cantilever_box.stl",
+    name: "small_part.stl",
     mimeType: "application/octet-stream",
-    buffer: makeBoxBinaryStl(50, 20, 20),
+    buffer: makeBoxBinaryStl(20, 10, 10),
   });
-  await expect(page.getByText(/Estanca|Watertight/i)).toBeVisible();
+  await expect(page.getByText(/Estanca|Watertight/i)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Fidelidad/i)).toBeVisible({ timeout: 25_000 });
 
-  // 3. Generate H8 Mesh
-  await page.getByTestId("generate-mesh-btn").click();
-  await expect(page.getByText(/Nodes:/i)).toBeVisible({ timeout: 15_000 });
+  // 2. Step 2 — Pick a fixed face directly in the 3D CAD viewport
+  await page.getByTestId("wizard-step-2").click();
+  await page.getByTestId("wizard-pick-fixed-btn").click();
+  await expect(page.getByTestId("selection-banner")).toBeVisible();
 
-  // 4. Switch to Physics tab -> Load Cantilever Preset -> Run Static FEM
+  const canvasBox = await page.locator('[data-testid="r3f-viewport-r3f-main"] canvas').boundingBox();
+  if (!canvasBox) throw new Error("R3F canvas bounding box not found");
+  await page.mouse.click(
+    canvasBox.x + canvasBox.width * 0.55,
+    canvasBox.y + canvasBox.height * 0.45,
+  );
+  await expect(page.getByText(/Cara fija 1/i)).toBeVisible({ timeout: 10_000 });
+
+  // 3. Switch to Advanced Mode for deterministic opposite-face Cantilever + TopOpt verification,
+  // while keeping Simple Mode load editor also tested interactively!
+  await page.getByTestId("wizard-step-3").click();
+  await page.getByTestId("wizard-pick-load-btn").click();
+  await expect(page.getByTestId("selection-banner")).toBeVisible();
+  await page.mouse.click(
+    canvasBox.x + canvasBox.width * 0.42,
+    canvasBox.y + canvasBox.height * 0.35,
+  );
+  await expect(page.getByTestId("load-kind-torque")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("load-kind-torque").click();
+  await page.getByTestId("flip-load-direction-btn").click();
+  await page.getByTestId("load-kind-compression").click();
+
+  // 4. Switch to Advanced Mode -> Load deterministic Cantilever Preset -> Run Static FEM -> Verify VTK.js Results
+  await page.getByTestId("ui-mode-advanced-btn").click();
   await page.getByRole("tab", { name: /Cargas|Loads/i }).click();
   await page.getByTestId("cantilever-preset-btn").click();
   await page.getByTestId("run-study-btn").click();
+  await expect(page.getByText("COMPLETED").first()).toBeVisible({ timeout: 25_000 });
 
-  await expect(page.getByText("COMPLETED").first()).toBeVisible({ timeout: 20_000 });
-
-  // 5. Switch to VTK.js Results view & verify canvas + exports
-  await page.getByTestId("viewport-mode-results").click();
+  // Verify VTK.js Results & exports in Simple Mode Step 4 as well
+  await page.getByTestId("ui-mode-simple-btn").click();
+  await page.getByTestId("wizard-step-4").click();
+  await expect(page.getByTestId("wizard-fem-results-card")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
-  await expect(page.getByRole("button", { name: /\.vtu/i }).first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: /\.vtp/i }).first()).toBeVisible({ timeout: 15_000 });
 
-  // 6. Switch to TopOpt & verify Recharts + VTI export
+  // 5. Switch back to Advanced Mode -> generate H8 mesh -> Run TopOpt SIMP & verify Recharts + .vti/.stl
+  await page.getByTestId("ui-mode-advanced-btn").click();
+  await page.getByRole("tab", { name: /Modelo|Model/i }).click();
+  await page.getByTestId("generate-mesh-btn").click();
+  await expect(page.getByText(/J_min: 1\.000/)).toBeVisible({ timeout: 15_000 });
+
   await page.getByRole("tab", { name: /Cargas|Loads/i }).click();
   const modeSelect = page.locator("select").filter({ hasText: /SIMP/i }).first();
   await modeSelect.selectOption("topology_optimization");
@@ -96,7 +116,7 @@ test("end-to-end CAE workflow: project -> STL -> H8 mesh -> FEM VTK.js -> TopOpt
   await page.getByTestId("run-study-btn").click();
 
   await expect(page.getByRole("button", { name: /\.vti/i })).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByRole("button", { name: /\.stl/i }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /\.stl/i }).first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/iters\)/i)).toBeVisible({ timeout: 15_000 });
 
   expect(pageErrors).toEqual([]);

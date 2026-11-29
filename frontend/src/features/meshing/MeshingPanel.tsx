@@ -4,9 +4,10 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import {
   useGenerateMeshMutation,
   useGeometriesQuery,
+  useHealthQuery,
   useMeshesQuery,
 } from "@/api/queries";
-import type { ElementType } from "@/api/types";
+import type { ElementType, MeshQuality } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -20,6 +21,7 @@ export function MeshingPanel() {
   const { activeProjectId, activeGeometryId, activeMeshId, setActiveMeshId, announce } =
     useWorkspaceStore();
 
+  const healthQuery = useHealthQuery();
   const geometriesQuery = useGeometriesQuery(activeProjectId);
   const meshesQuery = useMeshesQuery(activeProjectId);
   const generateMutation = useGenerateMeshMutation(activeProjectId);
@@ -28,10 +30,13 @@ export function MeshingPanel() {
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
 
   const [elementType, setElementType] = useState<ElementType>("H8");
+  const [sizeMode, setSizeMode] = useState<"auto" | "manual">("auto");
+  const [quality, setQuality] = useState<MeshQuality>("medium");
   const [elementSize, setElementSize] = useState("5");
 
   const elemTypeId = useId();
   const elemSizeId = useId();
+  const qualityId = useId();
   const meshSelectId = useId();
 
   useEffect(() => {
@@ -44,7 +49,7 @@ export function MeshingPanel() {
       activeGeometry.diagnostics.bounds.max_corner[2] -
         activeGeometry.diagnostics.bounds.min_corner[2],
     );
-    const suggested = Math.max(0.5, Number((minExtent / 4).toPrecision(2)));
+    const suggested = Math.max(1e-5, Number((minExtent / 4).toPrecision(2)));
     setElementSize(String(suggested));
   }, [activeGeometry]);
 
@@ -63,12 +68,13 @@ export function MeshingPanel() {
     e.preventDefault();
     if (!activeGeometryId) return;
     const size = Number(elementSize);
-    if (!Number.isFinite(size) || size <= 0) return;
+    if (sizeMode === "manual" && (!Number.isFinite(size) || size <= 0)) return;
 
     const created = await generateMutation.mutateAsync({
       geometryId: activeGeometryId,
       elementType,
-      targetElementSize: size,
+      targetElementSize: sizeMode === "manual" ? size : null,
+      quality: sizeMode === "auto" ? quality : null,
     });
     setActiveMeshId(created.id);
     announce(`${t("meshSectionTitle")}: ${created.element_count} ${created.element_type}`);
@@ -76,7 +82,12 @@ export function MeshingPanel() {
 
   return (
     <Card className="space-y-3">
-      <CardTitle>{t("meshSectionTitle")}</CardTitle>
+      <div className="flex items-center justify-between">
+        <CardTitle>{t("meshSectionTitle")}</CardTitle>
+        <Badge variant={healthQuery.data?.gmsh_available ? "success" : "warning"}>
+          {healthQuery.data?.gmsh_available ? "Gmsh CLI OK" : "Solo H8"}
+        </Badge>
+      </div>
 
       <form onSubmit={handleGenerate} className="space-y-2.5">
         <div className="grid grid-cols-2 gap-2">
@@ -88,22 +99,47 @@ export function MeshingPanel() {
               onChange={(e) => setElementType(e.target.value as ElementType)}
             >
               <option value="H8">H8 (Hexa Voxel)</option>
-              <option value="C3D4">C3D4 (Gmsh Tet4)</option>
               <option value="C3D10">C3D10 (Gmsh Tet10)</option>
+              <option value="C3D4">C3D4 (Gmsh Tet4)</option>
             </NativeSelect>
           </div>
+          <div>
+            <Label htmlFor={qualityId}>{t("meshQuality")}</Label>
+            <NativeSelect
+              id={qualityId}
+              value={sizeMode === "manual" ? "manual" : quality}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "manual") {
+                  setSizeMode("manual");
+                } else {
+                  setSizeMode("auto");
+                  setQuality(v as MeshQuality);
+                }
+              }}
+            >
+              <option value="coarse">{t("qualityCoarse")}</option>
+              <option value="medium">{t("qualityMedium")}</option>
+              <option value="fine">{t("qualityFine")}</option>
+              <option value="ultra">{t("qualityUltra")}</option>
+              <option value="manual">Manual ({t("elementSize")})</option>
+            </NativeSelect>
+          </div>
+        </div>
+
+        {sizeMode === "manual" && (
           <div>
             <Label htmlFor={elemSizeId}>{t("elementSize")}</Label>
             <Input
               id={elemSizeId}
               type="number"
               step="any"
-              min="0.001"
+              min="0.00001"
               value={elementSize}
               onChange={(e) => setElementSize(e.target.value)}
             />
           </div>
-        </div>
+        )}
 
         <Button
           type="submit"

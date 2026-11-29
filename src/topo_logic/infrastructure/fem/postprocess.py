@@ -13,8 +13,8 @@ from topo_logic.domain.materials import IsotropicMaterial
 from topo_logic.domain.results import EquilibriumCheck, FieldStats
 from topo_logic.domain.units import UnitSystem
 from topo_logic.infrastructure.fem.elasticity import (
-    c3d4_element_stiffness_and_b,
-    c3d10_element_stiffness_and_b,
+    c3d4_batch_b_and_vol,
+    c3d10_gauss_batches,
     h8_b_matrix_at_center,
     h8_general_stiffness_and_center_b,
     isotropic_constitutive_matrix,
@@ -65,21 +65,34 @@ def recover_nodal_stresses(
             node_ids = mesh.elements[:, local_node]
             np.add.at(nodal_stress_acc, node_ids, weighted)
             np.add.at(nodal_vol_acc, node_ids, elem_vol)
+    elif mesh.element_type is ElementType.C3D4:
+        coords_all = mesh.nodes[mesh.elements]
+        b_mats, vols = c3d4_batch_b_and_vol(coords_all)
+        elem_stress = np.einsum("ij,ejk,ek->ei", d_matrix, b_mats, u_elem)
+        weighted = elem_stress * vols[:, None]
+        for local_node in range(4):
+            node_ids = mesh.elements[:, local_node]
+            np.add.at(nodal_stress_acc, node_ids, weighted)
+            np.add.at(nodal_vol_acc, node_ids, vols)
+    elif mesh.element_type is ElementType.C3D10:
+        coords_all = mesh.nodes[mesh.elements]
+        weighted = np.zeros((n_elem, 6), dtype=np.float64)
+        vols = np.zeros(n_elem, dtype=np.float64)
+        for b_mats, dv in c3d10_gauss_batches(coords_all):
+            sigma_g = np.einsum("ij,ejk,ek->ei", d_matrix, b_mats, u_elem)
+            weighted += sigma_g * dv[:, None]
+            vols += dv
+        for local_node in range(10):
+            node_ids = mesh.elements[:, local_node]
+            np.add.at(nodal_stress_acc, node_ids, weighted)
+            np.add.at(nodal_vol_acc, node_ids, vols)
     else:
         for e_idx in range(n_elem):
             elem_nodes = mesh.elements[e_idx]
             coords = mesh.nodes[elem_nodes]
             ue = u_elem[e_idx]
-            if mesh.element_type is ElementType.H8:
-                _, b_mat, vol = h8_general_stiffness_and_center_b(coords, d_matrix)
-                elem_stress = d_matrix @ (b_mat @ ue)
-            elif mesh.element_type is ElementType.C3D4:
-                _, b_mat, vol = c3d4_element_stiffness_and_b(coords, d_matrix)
-                elem_stress = d_matrix @ (b_mat @ ue)
-            else:
-                _, b_gauss, dv_gauss, vol = c3d10_element_stiffness_and_b(coords, d_matrix)
-                sigma_g = np.einsum("ij,gjk,k->gi", d_matrix, b_gauss, ue)
-                elem_stress = np.sum(sigma_g * dv_gauss[:, None], axis=0) / vol
+            _, b_mat, vol = h8_general_stiffness_and_center_b(coords, d_matrix)
+            elem_stress = d_matrix @ (b_mat @ ue)
 
             nodal_stress_acc[elem_nodes] += elem_stress * vol
             nodal_vol_acc[elem_nodes] += vol

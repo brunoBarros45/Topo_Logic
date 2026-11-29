@@ -80,6 +80,33 @@ def _assemble_b_from_dnds(dnds: NDArray[np.float64]) -> NDArray[np.float64]:
     return b_mat
 
 
+def assemble_b_batch(dnds: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Build (N_elem, 6, 3*N_nodes) strain-displacement matrices from (N_elem, 3, N_nodes)."""
+    n_elem, _, n_nodes = dnds.shape
+    b_mat = np.zeros((n_elem, 6, 3 * n_nodes), dtype=np.float64)
+    idx_u = np.arange(0, 3 * n_nodes, 3)
+    idx_v = idx_u + 1
+    idx_w = idx_u + 2
+
+    dn_dx = dnds[:, 0, :]
+    dn_dy = dnds[:, 1, :]
+    dn_dz = dnds[:, 2, :]
+
+    b_mat[:, 0, idx_u] = dn_dx
+    b_mat[:, 1, idx_v] = dn_dy
+    b_mat[:, 2, idx_w] = dn_dz
+
+    b_mat[:, 3, idx_v] = dn_dz
+    b_mat[:, 3, idx_w] = dn_dy
+
+    b_mat[:, 4, idx_u] = dn_dz
+    b_mat[:, 4, idx_w] = dn_dx
+
+    b_mat[:, 5, idx_u] = dn_dy
+    b_mat[:, 5, idx_v] = dn_dx
+    return b_mat
+
+
 def _h8_shape_derivatives(
     xi: float, eta: float, zeta: float, hx: float, hy: float, hz: float
 ) -> NDArray[np.float64]:
@@ -235,6 +262,47 @@ def c3d10_element_stiffness_and_b(
     return 0.5 * (ke + ke.T), np.stack(b_list, axis=0), dv_arr, float(np.sum(dv_arr))
 
 
+def c3d4_batch_b_and_vol(
+    coords_all: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Vectorized (N, 6, 12) B-matrices and element volumes for linear C3D4 tetrahedra."""
+    n_elem = len(coords_all)
+    ones = np.ones((n_elem, 4, 1), dtype=np.float64)
+    mat = np.concatenate([ones, coords_all], axis=2)
+    volumes = np.linalg.det(mat) / 6.0
+    if np.any(volumes <= 0.0):
+        raise InvalidGeometryError("Degenerate or inverted C3D4 tetrahedron encountered.")
+    inv_m = np.linalg.inv(mat)
+    dnds = inv_m[:, 1:4, :]
+    return assemble_b_batch(dnds), volumes
+
+
+def c3d10_gauss_batches(
+    coords_all: NDArray[np.float64],
+) -> list[tuple[NDArray[np.float64], NDArray[np.float64]]]:
+    """Vectorized 4-point Gauss quadrature batches (b_mats, dV) for quadratic C3D10."""
+    n_elem = len(coords_all)
+    alpha = (5.0 + 3.0 * math.sqrt(5.0)) / 20.0
+    beta = (5.0 - math.sqrt(5.0)) / 20.0
+    gauss_pts = (
+        (beta, beta, beta),
+        (alpha, beta, beta),
+        (beta, alpha, beta),
+        (beta, beta, alpha),
+    )
+    weight = 1.0 / 24.0
+    batches: list[tuple[NDArray[np.float64], NDArray[np.float64]]] = []
+    for r, s, t in gauss_pts:
+        dn_ref = _c3d10_ref_derivatives(r, s, t)
+        jacs = np.einsum("aj,ejk->eak", dn_ref, coords_all)
+        det_j = np.linalg.det(jacs)
+        if np.any(det_j <= 0.0):
+            raise InvalidGeometryError("Degenerate or inverted C3D10 tetrahedron encountered.")
+        dnds = np.linalg.solve(jacs, np.broadcast_to(dn_ref, (n_elem, 3, 10)))
+        batches.append((assemble_b_batch(dnds), weight * det_j))
+    return batches
+
+
 def assemble_global_stiffness(
     mesh: VolumeMeshData,
     material: IsotropicMaterial,
@@ -276,6 +344,29 @@ def assemble_global_stiffness(
 
     rows = np.repeat(edof, dofs_per_elem, axis=1).ravel()
     cols = np.tile(edof, (1, dofs_per_elem)).ravel()
+    scales = (
+        np.ones(n_elem, dtype=np.float64)
+        if element_scale is None
+        else np.asarray(element_scale, dtype=np.float64)
+    )
+
+    if mesh.element_type is ElementType.C3D4:
+        coords_all = mesh.nodes[mesh.elements]
+        b_mats, volumes = c3d4_batch_b_and_vol(coords_all)
+        db = np.einsum("ij,ejk->eik", d_matrix, b_mats)
+        ke_all = np.einsum("eji,ejk,e->eik", b_mats, db, volumes * scales)
+        ke_all = 0.5 * (ke_all + ke_all.transpose(0, 2, 1))
+        return sp.coo_matrix((ke_all.ravel(), (rows, cols)), shape=(ndof, ndof)).tocsc()
+
+    if mesh.element_type is ElementType.C3D10:
+        coords_all = mesh.nodes[mesh.elements]
+        ke_all = np.zeros((n_elem, 30, 30), dtype=np.float64)
+        for b_mats, dv in c3d10_gauss_batches(coords_all):
+            db = np.einsum("ij,ejk->eik", d_matrix, b_mats)
+            ke_all += np.einsum("eji,ejk,e->eik", b_mats, db, dv * scales)
+        ke_all = 0.5 * (ke_all + ke_all.transpose(0, 2, 1))
+        return sp.coo_matrix((ke_all.ravel(), (rows, cols)), shape=(ndof, ndof)).tocsc()
+
     vals = np.empty(n_elem * dofs_per_elem * dofs_per_elem, dtype=np.float64)
     block_size = dofs_per_elem * dofs_per_elem
 
@@ -283,14 +374,10 @@ def assemble_global_stiffness(
         coords = mesh.nodes[mesh.elements[e_idx]]
         if mesh.element_type is ElementType.H8:
             ke, _, _ = h8_general_stiffness_and_center_b(coords, d_matrix)
-        elif mesh.element_type is ElementType.C3D4:
-            ke, _, _ = c3d4_element_stiffness_and_b(coords, d_matrix)
-        elif mesh.element_type is ElementType.C3D10:
-            ke, _, _, _ = c3d10_element_stiffness_and_b(coords, d_matrix)
         else:
             raise DomainValidationError(f"Unsupported element type '{mesh.element_type.value}'.")
 
-        scale = 1.0 if element_scale is None else float(element_scale[e_idx])
+        scale = float(scales[e_idx])
         start = e_idx * block_size
         vals[start : start + block_size] = (scale * ke).ravel()
 

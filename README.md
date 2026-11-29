@@ -6,7 +6,7 @@
 
 **`Topo_Logic`** is an open-source (**MIT**) computational mechanics platform for **3D Finite Element Analysis (FEM)** and **3D Topology Optimization**, architected as a decoupled **Python core engine + FastAPI backend** serving multiple clients (a future Web 3D CAE Viewport, CLI workflows, and a planned **Autodesk Fusion 360 Add-In**).
 
-> **Current Status:** **Milestone 4 Complete (`v0.4.0a0`)** — Binary Scientific Exchange Formats (`.vtp`, `.vti`, `.vtu`, `.glb`), Multi-Format CAD Ingestion (`.STL`, `.OBJ`, `.PLY`, `.STEP`), and Full **React 19 + TypeScript + R3F + VTK.js + Recharts** Web CAE Frontend (`frontend/`, managed via `pnpm`) implemented and verified. Phase 5 (Fusion 360 Add-In & Cloud Adapters) is next.
+> **Current Status:** **Phase 4.5 Complete (`v0.5.0a0`)** — Intuitive 4-step **Simple Mode** wizard + **Advanced Mode** toggle, conformal **Gmsh CLI (`C3D10`/`C3D4`)** + scale-invariant **`VoxelH8Mesher`** (`2V/A` sizing, `2×2×2` supersampling, 6-connectivity cleanup), **Compression / Tension / Shear / Torque (`TorqueLoad`)** with `kg` & `N·m` inputs + 3D glyphs, CAD **`SurfacePatchSelector`**, and auto-scaled **VTK.js** deformation rendering. Phase 5 (Fusion 360 Add-In & Cloud Adapters) is next.
 
 ---
 
@@ -19,6 +19,7 @@
 | **Phase 2** | **3D Linear Static FEM Engine** | **Done** | Pure-NumPy `H8` Z-column parity voxelizer & optional `Gmsh` CLI `C3D4`/`C3D10` adapter, consistent `Q4`/`T6`/`T3` traction integration, vectorized sparse assembly, Direct (`splu`) & `pyamg` PCG solvers, Von Mises / displacement / safety factor / equilibrium checks, `Float32` binary field endpoints, and analytical benchmarks |
 | **Phase 3** | **3D Topology Optimization (SIMP + OC/MMA)** | **Done** | Sparse `cKDTree` cone & Heaviside projection filters, multi-loadcase compliance (`OC`), MIT `pyMOTO`-adapted `MMA` + relaxed P-norm Von Mises stress adjoints, passive solid/void `DesignZone`s, live `topopt.iteration` WS events, `Float32` density endpoint, zero-halo Marching Cubes + Taubin watertight `.STL` export, and FD/KKT/benchmark verification |
 | **Phase 4** | **Multi-Format CAD, Binary Exchange & Web Frontend** | **Done** | Pure-MIT VTK XML (`.vtp`, `.vti`, `.vtu`) + `.glb` binary exporters, `.OBJ`/`.PLY`/`.STEP` importers, persisted TopOpt history, and React 19 + TS + Tailwind v4 + R3F (BVH flood-fill) + VTK.js (warp, XYZ clipping, probe, `ImageMarchingCubes`) + Recharts convergence/compare UI with off-React memory registry (`pnpm`) |
+| **Phase 4.5** | **Simple/Advanced UX, Small-Part Meshing & Torque** | **Done** | 4-step Simple Mode wizard + Advanced Mode toggle, auto-default project, conformal **Gmsh (`C3D10`/`C3D4`)** & scale-invariant **`H8`** (`2V/A` sizing, `2×2×2` supersampling, island removal), **`SurfacePatchSelector`** + **`TorqueLoad`**, `kg`/`N·m` 3D load glyphs, and fixed auto-normalized VTK.js deformation |
 | **Phase 5** | **Fusion 360 Add-In & Cloud Adapters** | **Planned** | Hybrid-API Python Fusion 360 Add-In (`CadFaceTagSelector`, local/remote server mode, live Palette, MeshBody re-import) + S3/Postgres/Redis Cloud adapters |
 
 See [`ROADMAP.md`](./ROADMAP.md) for the full multi-phase technical plan and [`CHANGELOG.md`](./CHANGELOG.md) for release notes.

@@ -20,6 +20,8 @@ from topo_logic.domain.boundary import (
     RegionSelector,
     SupportBC,
     SupportType,
+    SurfacePatchSelector,
+    TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import DomainValidationError, ResourceNotFoundError
@@ -68,11 +70,19 @@ class CadFaceTagSelectorSchema(BaseModel):
     face_tags: list[str] = Field(min_length=1)
 
 
+class SurfacePatchSelectorSchema(BaseModel):
+    kind: Literal["surface_patch"] = "surface_patch"
+    sample_points: list[tuple[float, float, float]] = Field(min_length=1)
+    sample_normals: list[tuple[float, float, float]] = Field(min_length=1)
+    search_radius: float = Field(gt=0.0)
+
+
 RegionSelectorSchema = Annotated[
     TriangleSetSelectorSchema
     | PlaneSelectorSchema
     | BoundingBoxSelectorSchema
-    | CadFaceTagSelectorSchema,
+    | CadFaceTagSelectorSchema
+    | SurfacePatchSelectorSchema,
     Field(discriminator="kind"),
 ]
 
@@ -96,6 +106,12 @@ class BoundaryRegionSchema(BaseModel):
             sel = BoundingBoxSelector(
                 min_corner=self.selector.min_corner,
                 max_corner=self.selector.max_corner,
+            )
+        elif isinstance(self.selector, SurfacePatchSelectorSchema):
+            sel = SurfacePatchSelector(
+                sample_points=tuple(self.selector.sample_points),
+                sample_normals=tuple(self.selector.sample_normals),
+                search_radius=self.selector.search_radius,
             )
         else:
             sel = CadFaceTagSelector(tuple(self.selector.face_tags))
@@ -129,8 +145,16 @@ class PressureLoadSchema(BaseModel):
     magnitude: float
 
 
+class TorqueLoadSchema(BaseModel):
+    kind: Literal["torque"] = "torque"
+    region_id: str = Field(min_length=1)
+    torque_magnitude: float
+    axis: tuple[float, float, float] | None = None
+    origin: tuple[float, float, float] | None = None
+
+
 LoadDefinitionSchema = Annotated[
-    ForceLoadSchema | PressureLoadSchema,
+    ForceLoadSchema | PressureLoadSchema | TorqueLoadSchema,
     Field(discriminator="kind"),
 ]
 
@@ -148,9 +172,18 @@ class LoadCaseSchema(BaseModel):
                 domain_loads.append(
                     ForceLoad(region_id=load.region_id, force_vector=load.force_vector)
                 )
-            else:
+            elif isinstance(load, PressureLoadSchema):
                 domain_loads.append(
                     PressureLoad(region_id=load.region_id, magnitude=load.magnitude)
+                )
+            else:
+                domain_loads.append(
+                    TorqueLoad(
+                        region_id=load.region_id,
+                        torque_magnitude=load.torque_magnitude,
+                        axis=load.axis,
+                        origin=load.origin,
+                    )
                 )
         return LoadCase(
             id=self.id,

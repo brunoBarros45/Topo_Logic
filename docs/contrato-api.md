@@ -12,9 +12,11 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.4.0a0",
+      "version": "0.5.0a0",
       "execution_mode": "local_first",
-      "supported_formats": ["obj", "ply", "step", "stl"]
+      "supported_formats": ["obj", "ply", "step", "stl"],
+      "gmsh_available": true,
+      "supported_elements": ["H8", "C3D4", "C3D10"]
     }
     ```
   - Uso clave: tanto el Frontend Web como el Add-In de Fusion 360 consultan este endpoint al arrancar para verificar conectividad y qué formatos 3D acepta el servidor.
@@ -41,16 +43,16 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
 - `GET /api/v1/geometries/{geometry_id}/download?variant=repaired|raw` (`200 OK`, `application/octet-stream`)
 - `GET /api/v1/geometries/{geometry_id}/preview.glb?variant=repaired|raw` (`200 OK`, `model/gltf-binary`) — Exporta la superficie como glTF 2.0 binario (`.glb`) para el visor React Three Fiber. *(Si `variant=raw` en formatos no-STL requiere `auto_repair=true`.)*
 
-### 1.5. Mallado Volumétrico y Superficie de Picking (Fases 2 y 4)
-- `POST /api/v1/projects/{project_id}/meshes` (`201 Created`) — `{ "geometry_id": "...", "element_type": "H8"|"C3D4"|"C3D10", "target_element_size": 5.0 }`
+### 1.5. Mallado Volumétrico y Superficie de Picking (Fases 2, 4 y 4.5)
+- `POST /api/v1/projects/{project_id}/meshes` (`201 Created`) — `{ "geometry_id": "...", "element_type": "H8"|"C3D4"|"C3D10", "target_element_size": 5.0 | null, "quality": "coarse"|"medium"|"fine"|"ultra" }` (si se omite `target_element_size`, calcula el tamaño óptimo invariante a la escala según `quality`; devuelve `volume_fidelity_percent`).
 - `GET /api/v1/projects/{project_id}/meshes` (`200 OK`)
 - `GET /api/v1/meshes/{mesh_id}` (`200 OK`)
 - `GET /api/v1/meshes/{mesh_id}/surface` (`200 OK`) — Devuelve vértices `nodes` y triángulos exteriores `surface_triangles` indexados 1:1 a los nodos volumétricos.
 - `GET /api/v1/meshes/{mesh_id}/surface.glb` (`200 OK`, `model/gltf-binary`) — Superficie exterior en glTF 2.0 binario preservando índices de vértice.
 - `GET /api/v1/meshes/{mesh_id}/surface.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior en `VTK XML PolyData` comprimido con `zlib`.
 
-### 1.6. Estudios FEM Estáticos Multi-Loadcase, Campos `Float32` y Exportación `.vtp`/`.vtu` (Fases 2 y 4)
-- `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias), `regions` (`plane`, `bounding_box`, `triangle_set`, `cad_face_tag`), `supports` y `load_cases[]` (`force`, `pressure`).
+### 1.6. Estudios FEM Estáticos Multi-Loadcase, Campos `Float32` y Exportación `.vtp`/`.vtu` (Fases 2, 4 y 4.5)
+- `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias), `regions` (`plane`, `bounding_box`, `triangle_set`, `surface_patch`, `cad_face_tag`), `supports` y `load_cases[]` (`force`, `pressure`, `torque`).
 - `GET /api/v1/jobs/{job_id}/fem-summary` (`200 OK`) — Devuelve `FemResultSummaryResponse` con `mesh_id`, compliance, rangos de desplazamiento/Von Mises, factor de seguridad mínimo y chequeo de equilibrio estático por caso de carga.
 - `GET /api/v1/jobs/{job_id}/fields/{load_case_id}?field=displacement|displacement_magnitude|von_mises|safety_factor` (`200 OK`, `application/octet-stream`) — Devuelve buffer binario little-endian `Float32` con headers `X-Topo-Dtype`, `X-Topo-Shape`, `X-Topo-Unit`, `X-Topo-Min`, `X-Topo-Max`.
 - `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior con todos los `PointData` FEM para renderizado interactivo en `VTK.js`.
