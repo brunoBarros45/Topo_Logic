@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { queryKeys } from "@/api/queries";
 import type { JobStatus, JobWsFrame, TopOptIterationPoint } from "@/api/types";
@@ -32,16 +32,29 @@ export function useJobStream(
     message: "",
     liveIterations: [],
   });
+  const prevJobIdRef = useRef<string | null>(null);
+  const isAlreadyTerminal = Boolean(initialStatus && TERMINAL.has(initialStatus));
 
   useEffect(() => {
-    setState({
-      status: initialStatus,
-      progress: initialStatus === "completed" ? 1 : 0,
-      message: "",
-      liveIterations: [],
-    });
+    const jobChanged = prevJobIdRef.current !== jobId;
+    prevJobIdRef.current = jobId;
 
-    if (!jobId || (initialStatus && TERMINAL.has(initialStatus))) {
+    if (jobChanged) {
+      setState({
+        status: initialStatus,
+        progress: initialStatus === "completed" ? 1 : 0,
+        message: "",
+        liveIterations: [],
+      });
+    } else if (isAlreadyTerminal) {
+      setState((prev) => ({
+        ...prev,
+        status: initialStatus,
+        progress: initialStatus === "completed" ? 1 : prev.progress,
+      }));
+    }
+
+    if (!jobId || isAlreadyTerminal) {
       return;
     }
 
@@ -108,7 +121,9 @@ export function useJobStream(
     return () => {
       ws.close();
     };
-  }, [jobId, projectId, initialStatus, qc, announce]);
+    // Intentionally exclude transient initialStatus updates so polling doesn't reset WS
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId, projectId, isAlreadyTerminal, qc, announce]);
 
   return state;
 }

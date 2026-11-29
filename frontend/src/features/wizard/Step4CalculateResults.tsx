@@ -12,13 +12,17 @@ import { useEffect, useId, useRef } from "react";
 import {
   useFemSummaryQuery,
   useGenerateMeshMutation,
+  useGeometriesQuery,
+  useHealthQuery,
   useJobsQuery,
   useMaterialsQuery,
   useMeshesQuery,
+  usePromoteTopOptMutation,
   useSubmitFemMutation,
   useSubmitTopOptMutation,
   useTopOptSummaryQuery,
 } from "@/api/queries";
+import type { ElementType } from "@/api/types";
 import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +46,8 @@ export function Step4CalculateResults() {
     activeMeshId,
     activeJobId,
     meshQuality,
+    setActiveGeometryId,
+    setActiveMeshId,
     setActiveJobId,
     setViewportMode,
     setWizardStep,
@@ -51,15 +57,21 @@ export function Step4CalculateResults() {
   const s = useStudyBuilderStore();
   const pp = usePostProcessStore();
 
+  const healthQuery = useHealthQuery();
+  const geometriesQuery = useGeometriesQuery(activeProjectId);
   const meshesQuery = useMeshesQuery(activeProjectId);
   const jobsQuery = useJobsQuery(activeProjectId);
   const materialsQuery = useMaterialsQuery(s.unitSystem);
   const meshMutation = useGenerateMeshMutation(activeProjectId);
   const femMutation = useSubmitFemMutation(activeProjectId);
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
+  const promoteMutation = usePromoteTopOptMutation(activeProjectId);
 
+  const activeGeometry =
+    geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
   const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
+  const originalSourceRef = useRef<{ geometryId: string; meshId: string | null } | null>(null);
   const liveStream = useJobStream(
     activeJobId,
     activeProjectId,
@@ -154,7 +166,66 @@ export function Step4CalculateResults() {
     announce(`TopOpt started: ${job.id}`);
   };
 
+  const handlePromoteAndValidateFem = async () => {
+    if (!canSubmit || !activeJobId || !activeGeometryId) return;
+    if (!originalSourceRef.current) {
+      originalSourceRef.current = { geometryId: activeGeometryId, meshId: activeMeshId };
+    }
+    const promoted = await promoteMutation.mutateAsync({
+      jobId: activeJobId,
+      unitSystem: s.unitSystem,
+      axisConvention: activeGeometry?.axis_convention ?? "Z_up",
+    });
+    const preferredElement: ElementType = healthQuery.data?.gmsh_available ? "C3D10" : "H8";
+    let validatedMesh;
+    try {
+      validatedMesh = await meshMutation.mutateAsync({
+        geometryId: promoted.id,
+        elementType: preferredElement,
+        quality: meshQuality,
+      });
+    } catch {
+      validatedMesh = await meshMutation.mutateAsync({
+        geometryId: promoted.id,
+        elementType: "H8",
+        quality: meshQuality,
+      });
+    }
+    setActiveGeometryId(promoted.id);
+    setActiveMeshId(validatedMesh.id);
+    s.setStudyMode("static_fem");
+    const femJob = await femMutation.mutateAsync({
+      geometry_id: promoted.id,
+      mesh_id: validatedMesh.id,
+      unit_system: s.unitSystem,
+      material: { preset_id: s.materialPresetId },
+      regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
+      supports: s.supports,
+      load_cases: s.loadCases,
+      element_type: validatedMesh.element_type,
+      solver_kind: s.solverKind,
+    });
+    autoSwitchedJobRef.current = null;
+    setActiveJobId(femJob.id);
+    announce(`FEM validation started on optimized part: ${femJob.id}`);
+  };
+
+  const handleResetToOriginal = () => {
+    const orig = originalSourceRef.current;
+    if (orig) {
+      setActiveGeometryId(orig.geometryId);
+      if (orig.meshId) {
+        setActiveMeshId(orig.meshId);
+      }
+      originalSourceRef.current = null;
+    }
+    setActiveJobId(null);
+    pp.setProbeReading(null);
+    setViewportMode("setup");
+  };
+
   const busy =
+    promoteMutation.isPending ||
     meshMutation.isPending ||
     femMutation.isPending ||
     topoptMutation.isPending ||
@@ -163,7 +234,27 @@ export function Step4CalculateResults() {
         liveStream.status ?? activeJob.status,
       ));
 
+  const displayProgress = activeJob
+    ? Math.max(liveStream.progress || 0, activeJob.progress || 0)
+    : 0;
+  const displayMessage = liveStream.message || activeJob?.message || "";
+
+  const bboxDiag = activeGeometry
+    ? Math.hypot(
+        activeGeometry.diagnostics.bounds.max_corner[0] -
+          activeGeometry.diagnostics.bounds.min_corner[0],
+        activeGeometry.diagnostics.bounds.max_corner[1] -
+          activeGeometry.diagnostics.bounds.min_corner[1],
+        activeGeometry.diagnostics.bounds.max_corner[2] -
+          activeGeometry.diagnostics.bounds.min_corner[2],
+      )
+    : 0;
+
   const primaryLc = femSummary.data?.load_case_results[0] ?? null;
+  const isLargeDisplacement =
+    primaryLc !== null &&
+    bboxDiag > 0 &&
+    primaryLc.displacement_stats.max_value > 0.05 * bboxDiag;
   const sf = primaryLc?.min_safety_factor ?? null;
   const safetyStatus =
     sf === null
@@ -175,7 +266,10 @@ export function Step4CalculateResults() {
           : { label: t("safetyDanger"), variant: "destructive" as const, Icon: ShieldAlert };
 
   const activeError =
-    meshMutation.error ?? femMutation.error ?? topoptMutation.error;
+    promoteMutation.error ??
+    meshMutation.error ??
+    femMutation.error ??
+    topoptMutation.error;
 
   const triggerDownload = (href: string) => {
     const a = document.createElement("a");
@@ -275,15 +369,18 @@ export function Step4CalculateResults() {
           <div className="space-y-1 text-[11px]">
             <div className="flex items-center justify-between font-mono-tech">
               <span>{(liveStream.status ?? activeJob.status).toUpperCase()}</span>
-              <span>
-                {Math.round((liveStream.progress || activeJob.progress) * 100)}%
-              </span>
+              <span>{Math.round(displayProgress * 100)}%</span>
             </div>
             <progress
-              value={liveStream.progress || activeJob.progress}
+              value={displayProgress}
               max={1}
               className="h-1.5 w-full overflow-hidden rounded accent-[var(--accent-primary)]"
             />
+            {displayMessage && (
+              <div className="truncate text-[10px] text-[var(--text-muted)]">
+                {displayMessage}
+              </div>
+            )}
           </div>
         )}
       </Card>
@@ -329,6 +426,15 @@ export function Step4CalculateResults() {
               </div>
             </div>
           </div>
+
+          {isLargeDisplacement && (
+            <div
+              role="note"
+              className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200"
+            >
+              {t("largeDisplacementWarn")}
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-1">
             {(
@@ -412,11 +518,7 @@ export function Step4CalculateResults() {
             variant="ghost"
             size="sm"
             className="w-full"
-            onClick={() => {
-              setActiveJobId(null);
-              pp.setProbeReading(null);
-              setViewportMode("setup");
-            }}
+            onClick={handleResetToOriginal}
             data-testid="reset-fem-results-btn"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -435,6 +537,16 @@ export function Step4CalculateResults() {
             </div>
           )}
           <Button
+            size="sm"
+            className="w-full"
+            disabled={!canSubmit || busy}
+            onClick={() => void handlePromoteAndValidateFem()}
+            data-testid="validate-optimized-fem-btn"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t("validateOptimizedFemBtn")}</span>
+          </Button>
+          <Button
             variant="secondary"
             size="sm"
             className="w-full"
@@ -449,11 +561,7 @@ export function Step4CalculateResults() {
             variant="ghost"
             size="sm"
             className="w-full"
-            onClick={() => {
-              setActiveJobId(null);
-              pp.setProbeReading(null);
-              setViewportMode("setup");
-            }}
+            onClick={handleResetToOriginal}
             data-testid="reset-results-btn"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />

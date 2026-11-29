@@ -122,6 +122,9 @@ export const TRANSLATIONS = {
       "En piezas rígidas la deformación real es muy pequeña; activá esto solo si querés ver la dirección de flexión.",
     resetPartBtn: "Restablecer pieza original",
     resetShortBtn: "Restablecer",
+    validateOptimizedFemBtn: "Validar resistencia (FEM) de pieza optimizada",
+    largeDisplacementWarn:
+      "Desplazamiento grande (>5% del tamaño de la pieza). El FEM lineal asume pequeñas rotaciones: en torsión fuerte esto genera una expansión radial artificial (√(1+θ²)) y supera el régimen elástico.",
   },
   en: {
     appName: "Topo_Logic",
@@ -243,6 +246,9 @@ export const TRANSLATIONS = {
       "On stiff parts real deformation is tiny; enable this only to visualize bending direction.",
     resetPartBtn: "Reset original part",
     resetShortBtn: "Reset",
+    validateOptimizedFemBtn: "Validate optimized part (FEM)",
+    largeDisplacementWarn:
+      "Large displacement (>5% of part size). Linear FEM assumes small rotations: severe torsion produces artificial radial expansion (√(1+θ²)) and exceeds the elastic regime.",
   },
 } as const;
 

@@ -242,7 +242,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   filterRadiusRatio: 1.5,
   optimizerKind: "oc",
   moveLimit: 0.2,
-  maxIterations: 35,
+  maxIterations: 25,
   useContinuation: true,
   stressConstraint: {
     enabled: false,
