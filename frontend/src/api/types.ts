@@ -211,6 +211,7 @@ export type MaterialInputSchema =
   | {
       preset_id: string;
       relative_density?: number;
+      shell_fraction?: number;
       infill_pattern?: InfillPattern;
     }
   | {
@@ -220,6 +221,7 @@ export type MaterialInputSchema =
       yield_strength: number;
       density: number;
       relative_density?: number;
+      shell_fraction?: number;
       infill_pattern?: InfillPattern;
     };
 

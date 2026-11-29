@@ -356,7 +356,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     });
     expect(pure20.effectiveRelativeDensity).toBeCloseTo(0.2, 5);
     expect(pure20.effectiveMassG).toBeCloseTo(0.248, 4);
-    expect(pure20.effectiveYoungsModulus).toBeCloseTo(3200 * 0.2 ** 1.5, 2);
+    expect(pure20.effectiveYoungsModulus).toBeCloseTo(3200 * 0.2 ** 2.0, 2);
 
     const walled20 = computeInfillEstimate({
       volume: 1000,
@@ -369,8 +369,27 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
       shellThicknessMm: 0.8,
       pattern: "gyroid",
     });
-    // shellVol = 600 * 0.8 = 480, coreVol = 520, effVol = 480 + 0.2*520 = 584 -> 58.4%
-    expect(walled20.effectiveRelativeDensity).toBeCloseTo(0.584, 3);
+    // 3D shrinkage: 1 - (1 - 600*0.8/3000)^3 = 1 - 0.84^3 = 0.407296 -> mass density ≈ 0.5258
+    expect(walled20.shellFraction).toBeCloseTo(0.4073, 3);
+    expect(walled20.effectiveRelativeDensity).toBeCloseTo(0.5258, 3);
+    expect(walled20.effectiveYoungsModulus).toBeLessThan(400);
+
+    // 37x20x7 mm PETG cap (V=3449 mm^3, S=2371 mm^2) at 15% gyroid + 0.8 mm walls:
+    // Hashin-Shtrikman avoids turning the part into a 1000+ MPa pseudo-solid
+    const petgCap = computeInfillEstimate({
+      volume: 3449,
+      surfaceArea: 2371,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1270,
+      youngsModulus: 2100,
+      yieldStrength: 45,
+      infillPercent: 15,
+      shellThicknessMm: 0.8,
+      pattern: "gyroid",
+    });
+    expect(petgCap.effectiveYoungsModulus).toBeGreaterThan(2100 * 0.15 ** 2.0);
+    expect(petgCap.effectiveYoungsModulus).toBeLessThan(200);
+    expect(petgCap.effectiveYieldStrength).toBeLessThan(8);
 
     expect(pickNiceScaleLength(24)).toBe(20);
     expect(pickNiceScaleLength(9.5)).toBe(5);

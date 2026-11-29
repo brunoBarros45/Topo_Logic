@@ -205,6 +205,7 @@ class MaterialInputSchema(BaseModel):
     yield_strength: float | None = Field(default=None, gt=0.0)
     density: float | None = Field(default=None, gt=0.0)
     relative_density: float = Field(default=1.0, ge=0.05, le=1.0)
+    shell_fraction: float = Field(default=0.0, ge=0.0, le=1.0)
     infill_pattern: InfillPattern = InfillPattern.GYROID
 
     def to_domain(self, unit_system: UnitSystem) -> IsotropicMaterial:
@@ -216,7 +217,9 @@ class MaterialInputSchema(BaseModel):
                     details={"preset_id": self.preset_id},
                 )
             return preset.to_unit_system(unit_system).with_infill(
-                self.relative_density, self.infill_pattern
+                self.relative_density,
+                self.infill_pattern,
+                shell_fraction=self.shell_fraction,
             )
 
         if (
@@ -237,7 +240,11 @@ class MaterialInputSchema(BaseModel):
             yield_strength=self.yield_strength,
             density=self.density,
             unit_system=unit_system,
-        ).with_infill(self.relative_density, self.infill_pattern)
+        ).with_infill(
+            self.relative_density,
+            self.infill_pattern,
+            shell_fraction=self.shell_fraction,
+        )
 
 
 class SectionBandSchema(BaseModel):

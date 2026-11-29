@@ -75,7 +75,10 @@ export function Step4CalculateResults() {
 
   const activeGeometry =
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
-  const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
+  const activeMesh =
+    meshesQuery.data?.find(
+      (m) => m.id === activeMeshId && m.geometry_id === activeGeometryId,
+    ) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
   const originalSourceRef = useRef<{ geometryId: string; meshId: string | null } | null>(null);
   const liveStream = useJobStream(
@@ -133,9 +136,10 @@ export function Step4CalculateResults() {
     s.shellThicknessMm,
     s.infillPattern,
   ]);
-  const effectiveDensity = infillEst?.effectiveRelativeDensity ?? 1.0;
+  const coreRelativeDensity = s.infillPercent / 100;
+  const shellFraction = infillEst?.shellFraction ?? 0;
 
-  const hasGeometry = Boolean(activeGeometryId && activeMeshId);
+  const hasGeometry = Boolean(activeGeometryId && activeMesh);
   const hasFixedClamp =
     s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
   const hasFixed = hasFixedClamp || s.softSprings;
@@ -150,7 +154,8 @@ export function Step4CalculateResults() {
     unit_system: s.unitSystem,
     material: {
       preset_id: s.materialPresetId,
-      relative_density: effectiveDensity,
+      relative_density: coreRelativeDensity,
+      shell_fraction: shellFraction,
       infill_pattern: s.infillPattern,
     },
     regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
@@ -261,7 +266,8 @@ export function Step4CalculateResults() {
       unit_system: s.unitSystem,
       material: {
         preset_id: s.materialPresetId,
-        relative_density: effectiveDensity,
+        relative_density: coreRelativeDensity,
+        shell_fraction: shellFraction,
         infill_pattern: s.infillPattern,
       },
       regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
@@ -538,6 +544,16 @@ export function Step4CalculateResults() {
               className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200"
             >
               {t("largeDisplacementWarn")}
+            </div>
+          )}
+
+          {sf !== null && sf < 1.0 && (
+            <div
+              role="note"
+              data-testid="yield-exceeded-warn"
+              className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] leading-snug text-red-200"
+            >
+              {t("yieldExceededWarn")}
             </div>
           )}
 

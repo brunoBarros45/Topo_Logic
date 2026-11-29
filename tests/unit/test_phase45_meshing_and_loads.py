@@ -808,10 +808,18 @@ def test_material_with_infill_scales_stiffness_strength_and_density_gibson_ashby
     assert pla.with_infill(1.0) is pla
 
     pla_20 = pla.with_infill(0.20, InfillPattern.GYROID)
-    assert pla_20.youngs_modulus == pytest.approx(pla.youngs_modulus * (0.20**1.50))
-    assert pla_20.yield_strength == pytest.approx(pla.yield_strength * (0.20**1.35))
+    assert pla_20.youngs_modulus == pytest.approx(pla.youngs_modulus * (0.20**2.00))
+    assert pla_20.yield_strength == pytest.approx(pla.yield_strength * (0.20**1.50))
     assert pla_20.density == pytest.approx(pla.density * 0.20)
     assert "20% gyroid" in pla_20.name
+
+    petg = MATERIAL_PRESETS_MM["petg_generic"]
+    assert petg.with_infill(0.15, InfillPattern.GYROID, shell_fraction=1.0) is petg
+    e_core = petg.youngs_modulus * (0.15**2.00)
+    petg_walled = petg.with_infill(0.15, InfillPattern.GYROID, shell_fraction=0.455)
+    assert e_core < petg_walled.youngs_modulus < 200.0
+    assert petg_walled.yield_strength < 8.0
+    assert petg_walled.density == pytest.approx(petg.density * (0.455 + 0.545 * 0.15))
 
 
 def test_fem_pla_20_percent_infill_deforms_much_more_than_solid() -> None:
@@ -892,6 +900,6 @@ def test_fem_pla_20_percent_infill_deforms_much_more_than_solid() -> None:
     )
     u_solid = summary_solid.load_case_results[0].displacement_stats.max_value
     u_infill = summary_infill.load_case_results[0].displacement_stats.max_value
-    assert u_infill > 8.0 * u_solid
+    assert u_infill > 20.0 * u_solid
 
 

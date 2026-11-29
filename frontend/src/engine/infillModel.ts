@@ -1,9 +1,9 @@
 import type { InfillPattern, UnitSystem } from "@/api/types";
 
 export const INFILL_EXPONENTS: Record<InfillPattern, readonly [number, number]> = {
-  gyroid: [1.5, 1.35],
-  grid: [1.65, 1.45],
-  honeycomb: [1.4, 1.25],
+  gyroid: [2.0, 1.5],
+  grid: [2.15, 1.6],
+  honeycomb: [1.85, 1.45],
 };
 
 export interface InfillEstimateInput {
@@ -19,6 +19,7 @@ export interface InfillEstimateInput {
 }
 
 export interface InfillEstimateResult {
+  coreInfillFraction: number;
   effectiveRelativeDensity: number;
   shellFraction: number;
   solidMassG: number;
@@ -47,11 +48,14 @@ export function computeInfillEstimate(input: InfillEstimateInput): InfillEstimat
   let shellFraction = 1.0;
 
   if (input.infillPercent < 100 && volume > 0) {
-    const shellVol = Math.min(volume, surfaceArea * shellLen);
-    const coreVol = Math.max(0, volume - shellVol);
-    const effVol = shellVol + infillFrac * coreVol;
-    effectiveRelativeDensity = clamp(effVol / volume, infillFrac, 1.0);
-    shellFraction = clamp(shellVol / volume, 0, 1);
+    // 3D shrinkage avoids over-counting overlapping perimeter walls at edges/corners
+    const shrinkage = Math.max(0, 1 - (surfaceArea * shellLen) / (3 * volume));
+    shellFraction = clamp(1 - shrinkage * shrinkage * shrinkage, 0, 1);
+    effectiveRelativeDensity = clamp(
+      shellFraction + (1 - shellFraction) * infillFrac,
+      infillFrac,
+      1.0,
+    );
   } else if (input.infillPercent < 100) {
     effectiveRelativeDensity = infillFrac;
     shellFraction = 0;
@@ -64,12 +68,23 @@ export function computeInfillEstimate(input: InfillEstimateInput): InfillEstimat
   const massSavedPct = solidMassG > 0 ? (massSavedG / solidMassG) * 100 : 0;
 
   const [nE, nSigma] = INFILL_EXPONENTS[input.pattern];
-  const effectiveYoungsModulus =
-    input.youngsModulus * Math.pow(effectiveRelativeDensity, nE);
-  const effectiveYieldStrength =
-    input.yieldStrength * Math.pow(effectiveRelativeDensity, nSigma);
+  let effectiveYoungsModulus = input.youngsModulus;
+  let effectiveYieldStrength = input.yieldStrength;
+  if (input.infillPercent < 100 && shellFraction < 0.9999) {
+    const eCore = input.youngsModulus * Math.pow(infillFrac, nE);
+    if (shellFraction > 0) {
+      const alpha = (input.youngsModulus - eCore) / (input.youngsModulus + 2 * eCore);
+      effectiveYoungsModulus =
+        (eCore * (1 + 2 * shellFraction * alpha)) / (1 - shellFraction * alpha);
+    } else {
+      effectiveYoungsModulus = eCore;
+    }
+    const rhoStruct = Math.pow(effectiveYoungsModulus / input.youngsModulus, 1 / nE);
+    effectiveYieldStrength = input.yieldStrength * Math.pow(rhoStruct, nSigma);
+  }
 
   return {
+    coreInfillFraction: infillFrac,
     effectiveRelativeDensity,
     shellFraction,
     solidMassG,

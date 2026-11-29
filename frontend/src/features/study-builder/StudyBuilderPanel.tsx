@@ -64,7 +64,10 @@ export function StudyBuilderPanel() {
 
   const activeGeometry =
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
-  const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
+  const activeMesh =
+    meshesQuery.data?.find(
+      (m) => m.id === activeMeshId && m.geometry_id === activeGeometryId,
+    ) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
   const liveStream = useJobStream(
     activeJobId,
@@ -111,7 +114,7 @@ export function StudyBuilderPanel() {
 
     const matchedMat =
       (materialsQuery.data ?? []).find((m) => m.id === s.materialPresetId) ?? null;
-    const effectiveDensity =
+    const infillEst =
       activeGeometry && matchedMat
         ? computeInfillEstimate({
             volume: activeGeometry.diagnostics.volume,
@@ -123,8 +126,10 @@ export function StudyBuilderPanel() {
             infillPercent: s.infillPercent,
             shellThicknessMm: s.shellThicknessMm,
             pattern: s.infillPattern,
-          }).effectiveRelativeDensity
-        : s.infillPercent / 100;
+          })
+        : null;
+    const coreRelativeDensity = s.infillPercent / 100;
+    const shellFraction = infillEst?.shellFraction ?? 0;
 
     const materialPayload = s.useCustomMaterial
       ? {
@@ -133,12 +138,14 @@ export function StudyBuilderPanel() {
           poissons_ratio: s.customMaterial.poissons_ratio,
           yield_strength: s.customMaterial.yield_strength,
           density: s.customMaterial.density,
-          relative_density: effectiveDensity,
+          relative_density: coreRelativeDensity,
+          shell_fraction: shellFraction,
           infill_pattern: s.infillPattern,
         }
       : {
           preset_id: s.materialPresetId,
-          relative_density: effectiveDensity,
+          relative_density: coreRelativeDensity,
+          shell_fraction: shellFraction,
           infill_pattern: s.infillPattern,
         };
 
@@ -689,7 +696,7 @@ export function StudyBuilderPanel() {
           type="submit"
           className="flex-1"
           disabled={
-            !activeMeshId ||
+            !activeMesh ||
             (s.supports.length === 0 &&
               !(s.bandSection.enabled && s.bandSection.fixLowerCap) &&
               !s.softSprings) ||
