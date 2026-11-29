@@ -7,7 +7,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useMemo, useEffect, useId, useRef } from "react";
 
 import {
   useFemSummaryQuery,
@@ -31,6 +31,7 @@ import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { computeInfillEstimate, formatMass } from "@/engine/infillModel";
 import { useT } from "@/i18n/useT";
 import {
   usePostProcessStore,
@@ -111,6 +112,29 @@ export function Step4CalculateResults() {
   const activeMaterial =
     materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
 
+  const infillEst = useMemo(() => {
+    if (!activeGeometry || !activeMaterial) return null;
+    return computeInfillEstimate({
+      volume: activeGeometry.diagnostics.volume,
+      surfaceArea: activeGeometry.diagnostics.surface_area,
+      unitSystem: s.unitSystem,
+      densityKgM3: activeMaterial.density_kg_m3,
+      youngsModulus: activeMaterial.youngs_modulus,
+      yieldStrength: activeMaterial.yield_strength,
+      infillPercent: s.infillPercent,
+      shellThicknessMm: s.shellThicknessMm,
+      pattern: s.infillPattern,
+    });
+  }, [
+    activeGeometry,
+    activeMaterial,
+    s.unitSystem,
+    s.infillPercent,
+    s.shellThicknessMm,
+    s.infillPattern,
+  ]);
+  const effectiveDensity = infillEst?.effectiveRelativeDensity ?? 1.0;
+
   const hasGeometry = Boolean(activeGeometryId && activeMeshId);
   const hasFixedClamp =
     s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
@@ -124,7 +148,11 @@ export function Step4CalculateResults() {
     geometry_id: activeGeometryId!,
     mesh_id: meshId,
     unit_system: s.unitSystem,
-    material: { preset_id: s.materialPresetId },
+    material: {
+      preset_id: s.materialPresetId,
+      relative_density: effectiveDensity,
+      infill_pattern: s.infillPattern,
+    },
     regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
     supports: s.supports,
     load_cases: s.loadCases,
@@ -231,7 +259,11 @@ export function Step4CalculateResults() {
       geometry_id: promoted.id,
       mesh_id: validatedMesh.id,
       unit_system: s.unitSystem,
-      material: { preset_id: s.materialPresetId },
+      material: {
+        preset_id: s.materialPresetId,
+        relative_density: effectiveDensity,
+        infill_pattern: s.infillPattern,
+      },
       regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
       supports: s.supports,
       load_cases: s.loadCases,
@@ -256,6 +288,8 @@ export function Step4CalculateResults() {
     }
     setActiveJobId(null);
     pp.setProbeReading(null);
+    pp.clearMeasurePoints();
+    pp.setDeformedExtentSummary(null);
     setViewportMode("setup");
   };
 
@@ -460,9 +494,9 @@ export function Step4CalculateResults() {
                 {primaryLc.von_mises_stats.max_value.toFixed(1)}{" "}
                 {primaryLc.von_mises_stats.unit}
               </div>
-              {activeMaterial && (
+              {infillEst && activeMaterial && (
                 <div className="text-[10px] text-[var(--text-muted)]">
-                  Lím: {activeMaterial.yield_strength} {activeMaterial.stress_unit}
+                  Lím: {infillEst.effectiveYieldStrength.toFixed(1)} {activeMaterial.stress_unit}
                 </div>
               )}
             </div>
@@ -478,6 +512,24 @@ export function Step4CalculateResults() {
                   : `Visual ×${pp.lastAppliedScaleFactor.toFixed(1)}`}
               </div>
             </div>
+            {infillEst && (
+              <div className="col-span-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[10px]">
+                <span className="text-[var(--text-muted)]">
+                  {t("estimatedWeightLabel")} ({Math.round(infillEst.effectiveRelativeDensity * 100)}%):
+                </span>
+                <span className="font-mono-tech font-semibold text-emerald-300">
+                  {formatMass(infillEst.effectiveMassG)}
+                </span>
+              </div>
+            )}
+            {pp.deformedExtentSummary && (
+              <div className="col-span-2 border-t border-[var(--border-subtle)] pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
+                Medidas reales 1×: {pp.deformedExtentSummary.defSize[0].toFixed(2)} ×{" "}
+                {pp.deformedExtentSummary.defSize[1].toFixed(2)} ×{" "}
+                {pp.deformedExtentSummary.defSize[2].toFixed(2)}{" "}
+                {pp.deformedExtentSummary.unit}
+              </div>
+            )}
           </div>
 
           {isLargeDisplacement && (

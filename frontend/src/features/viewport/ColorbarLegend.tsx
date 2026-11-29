@@ -42,6 +42,17 @@ export function ColorbarLegend({ minVal, maxVal, unit }: ColorbarLegendProps) {
           <div className="font-mono-tech font-semibold mt-0.5">
             {probeReading.value.toPrecision(4)} {probeReading.unit}
           </div>
+          {probeReading.displacementMag !== undefined && (
+            <div className="font-mono-tech text-[10px] text-slate-300 mt-0.5">
+              |u| real: {probeReading.displacementMag.toPrecision(3)}{" "}
+              {probeReading.lengthUnit ?? "mm"}
+            </div>
+          )}
+          {probeReading.vonMises !== undefined && probeReading.field !== "von_mises" && (
+            <div className="font-mono-tech text-[10px] text-slate-400">
+              σ_vM: {probeReading.vonMises.toFixed(1)} {probeReading.stressUnit ?? "MPa"}
+            </div>
+          )}
         </div>
       )}
 

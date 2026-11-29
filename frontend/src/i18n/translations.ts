@@ -218,6 +218,19 @@ export const TRANSLATIONS = {
       "Voxel Isosurface muestra el campo continuo filtrado con VTK; Taubin Watertight CAD muestra la malla suavizada lista para exportar a STL.",
     helpDensityThreshold:
       "Umbral mínimo de densidad ρ (0.1 a 0.9) mostrado por Marching Cubes en la vista de vóxeles.",
+    infillTitle: "Relleno / Densidad interna",
+    infillPatternLabel: "Patrón de relleno",
+    infillWallsLabel: "Paredes FDM",
+    estimatedWeightLabel: "Peso estimado",
+    measureBtn: "Medir (2 pts)",
+    helpInfill:
+      "Porcentaje de relleno interno para impresión 3D (5% a 100%). Al bajarlo se reduce proporcionalmente el peso y también bajan la rigidez y resistencia según el modelo celular de Gibson-Ashby.",
+    helpInfillPattern:
+      "Giroide reparte cargas en 3D isotrópicamente; Rejilla es estándar rápido; Panal resiste muy bien compresión.",
+    helpInfillWalls:
+      "Espesor de paredes sólidas exteriores (perímetros). En piezas delgadas, paredes gruesas elevan el peso y la rigidez efectiva aunque el relleno sea bajo.",
+    helpMeasureBtn:
+      "Activá la regla 3D para hacer clic en dos puntos (A y B) de la pieza y medir su distancia exacta y cuánto cambió (Δd) con la deformación real 1×.",
   },
   en: {
     appName: "Topo_Logic",
@@ -435,6 +448,19 @@ export const TRANSLATIONS = {
       "Voxel Isosurface renders the raw density field in VTK.js; Taubin Watertight CAD shows the smoothed printable solid.",
     helpDensityThreshold:
       "Minimum density cutoff ρ (0.1–0.9) displayed by Marching Cubes in voxel view.",
+    infillTitle: "Infill / Internal Density",
+    infillPatternLabel: "Infill pattern",
+    infillWallsLabel: "FDM Walls",
+    estimatedWeightLabel: "Estimated weight",
+    measureBtn: "Measure (2 pts)",
+    helpInfill:
+      "Internal 3D-print infill percentage (5% to 100%). Lowering infill proportionally reduces printed weight and softens stiffness/strength using Gibson-Ashby cellular scaling.",
+    helpInfillPattern:
+      "Gyroid balances 3D stiffness; Grid is fast standard infill; Honeycomb excels under compression.",
+    helpInfillWalls:
+      "Solid outer perimeter wall thickness. On thin/small parts, thicker walls raise effective weight and stiffness even with low infill.",
+    helpMeasureBtn:
+      "Enable the 3D ruler to click two points (A & B) on the part and measure their exact distance and real 1× deformation change (Δd).",
   },
 } as const;
 

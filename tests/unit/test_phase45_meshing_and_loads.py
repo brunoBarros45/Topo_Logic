@@ -799,3 +799,99 @@ def test_topopt_soft_springs_counter_torsion_converges() -> None:
     assert np.all(densities[outside] >= 0.99)
     assert float(np.mean(densities[~outside])) < 0.80
 
+
+def test_material_with_infill_scales_stiffness_strength_and_density_gibson_ashby() -> None:
+    """Partial 3D-print infill scales Young's modulus, yield strength, and density consistently."""
+    from topo_logic.domain import MATERIAL_PRESETS_MM, InfillPattern
+
+    pla = MATERIAL_PRESETS_MM["pla_generic"]
+    assert pla.with_infill(1.0) is pla
+
+    pla_20 = pla.with_infill(0.20, InfillPattern.GYROID)
+    assert pla_20.youngs_modulus == pytest.approx(pla.youngs_modulus * (0.20**1.50))
+    assert pla_20.yield_strength == pytest.approx(pla.yield_strength * (0.20**1.35))
+    assert pla_20.density == pytest.approx(pla.density * 0.20)
+    assert "20% gyroid" in pla_20.name
+
+
+def test_fem_pla_20_percent_infill_deforms_much_more_than_solid() -> None:
+    """A small PLA cube at 20% infill under 70 kg compression deforms >8x more than 100% solid."""
+    from topo_logic.domain import (
+        MATERIAL_PRESETS_MM,
+        BoundaryRegion,
+        FemStudyConfig,
+        ForceLoad,
+        InfillPattern,
+        LoadCase,
+        PlaneSelector,
+        SolverKind,
+        SupportBC,
+        SupportType,
+    )
+    from topo_logic.infrastructure.fem import StaticFemSolver
+
+    cube = trimesh.creation.box(extents=(20.0, 20.0, 20.0))
+    cube.apply_translation((10.0, 10.0, 10.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cube),
+        geometry_id="geom-pla-infill",
+        element_type=ElementType.H8,
+        target_element_size=5.0,
+    )
+    pla = MATERIAL_PRESETS_MM["pla_generic"]
+    regions = (
+        BoundaryRegion(
+            id="base",
+            name="Base",
+            selector=PlaneSelector(point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.1),
+        ),
+        BoundaryRegion(
+            id="top",
+            name="Top",
+            selector=PlaneSelector(
+                point=(0.0, 0.0, 20.0), normal=(0.0, 0.0, 1.0), tolerance=0.1
+            ),
+        ),
+    )
+    supports = (SupportBC(region_id="base", support_type=SupportType.FIXED),)
+    load_cases = (
+        LoadCase(
+            id="lc-1",
+            name="70kg Compression",
+            loads=(ForceLoad(region_id="top", force_vector=(0.0, 0.0, -686.4655)),),
+        ),
+    )
+
+    summary_solid, _ = StaticFemSolver().run_static_analysis(
+        job_id="job-pla-100",
+        mesh_payload=mesh_payload,
+        study=FemStudyConfig(
+            geometry_id="geom-pla-infill",
+            material=pla,
+            regions=regions,
+            supports=supports,
+            load_cases=load_cases,
+            element_type=ElementType.H8,
+            solver_kind=SolverKind.AUTO,
+        ),
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    summary_infill, _ = StaticFemSolver().run_static_analysis(
+        job_id="job-pla-20",
+        mesh_payload=mesh_payload,
+        study=FemStudyConfig(
+            geometry_id="geom-pla-infill",
+            material=pla.with_infill(0.20, InfillPattern.GYROID),
+            regions=regions,
+            supports=supports,
+            load_cases=load_cases,
+            element_type=ElementType.H8,
+            solver_kind=SolverKind.AUTO,
+        ),
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    u_solid = summary_solid.load_case_results[0].displacement_stats.max_value
+    u_infill = summary_infill.load_case_results[0].displacement_stats.max_value
+    assert u_infill > 8.0 * u_solid
+
+

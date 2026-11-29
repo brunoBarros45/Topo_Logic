@@ -18,6 +18,26 @@ export interface ProbeReading {
   value: number;
   field: ScalarFieldName;
   unit: string;
+  basePosition?: [number, number, number];
+  displacement?: [number, number, number];
+  displacementMag?: number;
+  vonMises?: number;
+  safetyFactor?: number;
+  lengthUnit?: string;
+  stressUnit?: string;
+}
+
+export interface MeasurePoint {
+  id: number;
+  pointId?: number;
+  basePos: [number, number, number];
+  disp?: [number, number, number];
+}
+
+export interface DeformedExtentSummary {
+  origSize: [number, number, number];
+  defSize: [number, number, number];
+  unit: string;
 }
 
 export interface PostProcessState {
@@ -42,6 +62,9 @@ export interface PostProcessState {
   densityThreshold: number;
   topOptViewMode: TopOptViewMode;
   probeReading: ProbeReading | null;
+  measureMode: boolean;
+  measurePoints: MeasurePoint[];
+  deformedExtentSummary: DeformedExtentSummary | null;
   drawerOpen: boolean;
 
   setActiveLoadCaseId: (id: string | null) => void;
@@ -62,6 +85,10 @@ export interface PostProcessState {
   setDensityThreshold: (threshold: number) => void;
   setTopOptViewMode: (mode: TopOptViewMode) => void;
   setProbeReading: (reading: ProbeReading | null) => void;
+  setMeasureMode: (enabled: boolean) => void;
+  addMeasurePoint: (pt: Omit<MeasurePoint, "id">) => void;
+  clearMeasurePoints: () => void;
+  setDeformedExtentSummary: (summary: DeformedExtentSummary | null) => void;
   setDrawerOpen: (open: boolean) => void;
 }
 
@@ -87,6 +114,9 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   densityThreshold: 0.5,
   topOptViewMode: "reconstructed_glb",
   probeReading: null,
+  measureMode: false,
+  measurePoints: [],
+  deformedExtentSummary: null,
   drawerOpen: false,
 
   setActiveLoadCaseId: (activeLoadCaseId) => set({ activeLoadCaseId }),
@@ -110,5 +140,15 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   setDensityThreshold: (densityThreshold) => set({ densityThreshold }),
   setTopOptViewMode: (topOptViewMode) => set({ topOptViewMode }),
   setProbeReading: (probeReading) => set({ probeReading }),
+  setMeasureMode: (measureMode) => set({ measureMode }),
+  addMeasurePoint: (pt) =>
+    set((s) => {
+      const next: MeasurePoint = { ...pt, id: Date.now() + s.measurePoints.length };
+      return {
+        measurePoints: s.measurePoints.length >= 2 ? [next] : [...s.measurePoints, next],
+      };
+    }),
+  clearMeasurePoints: () => set({ measurePoints: [] }),
+  setDeformedExtentSummary: (deformedExtentSummary) => set({ deformedExtentSummary }),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }));

@@ -1,5 +1,5 @@
 import { Edges, GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
-import { Canvas, type ThreeEvent, useThree } from "@react-three/fiber";
+import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import { acceleratedRaycast } from "three-mesh-bvh";
@@ -16,9 +16,12 @@ import {
   extractPatchPositions,
   floodFillTriangles,
 } from "@/engine/floodFillPicker";
+import { computeScaleBarSpec, type ScaleBarSpec } from "@/engine/infillModel";
 import { sceneRegistry, type R3fMeshResource } from "@/engine/sceneRegistry";
 import { LoadGlyphs3D } from "@/features/viewport/LoadGlyphs3D";
+import { ScaleBarOverlay } from "@/features/viewport/ScaleBarOverlay";
 import { useT } from "@/i18n/useT";
+import { usePostProcessStore, type MeasurePoint } from "@/stores/postProcessStore";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
@@ -149,18 +152,107 @@ function SceneCameraBridge({
   );
 }
 
+function ScaleTracker({
+  targetCenter,
+  onScaleChange,
+}: {
+  targetCenter: readonly [number, number, number];
+  onScaleChange: (spec: ScaleBarSpec | null) => void;
+}) {
+  const { camera, size } = useThree();
+  const lastPxRef = useRef<number>(0);
+
+  useFrame(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera) || size.height <= 0) return;
+    const dist = Math.max(
+      camera.position.distanceTo(
+        new THREE.Vector3(targetCenter[0], targetCenter[1], targetCenter[2]),
+      ),
+      1e-5,
+    );
+    const viewHeight = 2 * dist * Math.tan((camera.fov * Math.PI) / 360);
+    const pxPerUnit = viewHeight > 0 ? size.height / viewHeight : 0;
+    if (
+      lastPxRef.current === 0 ||
+      Math.abs(pxPerUnit - lastPxRef.current) / Math.max(lastPxRef.current, 1e-6) > 0.025
+    ) {
+      lastPxRef.current = pxPerUnit;
+      onScaleChange(computeScaleBarSpec(pxPerUnit));
+    }
+  });
+
+  return null;
+}
+
+function MeasureOverlay3D({
+  points,
+  modelRadius,
+}: {
+  points: readonly MeasurePoint[];
+  modelRadius: number;
+}) {
+  if (points.length === 0) return null;
+  const ptRadius = Math.max(modelRadius * 0.032, 0.25);
+  const p0 = points[0];
+  const p1 = points[1];
+
+  let lineMid: [number, number, number] | null = null;
+  let lineLen = 0;
+  let lineQuat: THREE.Quaternion | null = null;
+  if (p0 && p1) {
+    const v0 = new THREE.Vector3(...p0.basePos);
+    const v1 = new THREE.Vector3(...p1.basePos);
+    const delta = v1.clone().sub(v0);
+    lineLen = delta.length();
+    if (lineLen > 1e-6) {
+      lineMid = [
+        0.5 * (v0.x + v1.x),
+        0.5 * (v0.y + v1.y),
+        0.5 * (v0.z + v1.z),
+      ];
+      lineQuat = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        delta.normalize(),
+      );
+    }
+  }
+
+  return (
+    <group>
+      {points.map((pt, idx) => (
+        <mesh key={pt.id} position={pt.basePos} raycast={() => null}>
+          <sphereGeometry args={[ptRadius, 16, 16]} />
+          <meshStandardMaterial
+            color={idx === 0 ? "#38bdf8" : "#22c55e"}
+            emissive={idx === 0 ? "#0284c7" : "#16a34a"}
+            emissiveIntensity={0.6}
+          />
+        </mesh>
+      ))}
+      {lineMid && lineQuat && (
+        <mesh position={lineMid} quaternion={lineQuat} raycast={() => null}>
+          <cylinderGeometry args={[ptRadius * 0.35, ptRadius * 0.35, lineLen, 10]} />
+          <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.5} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 function EngineeringScene({
   viewerId,
   resourceKey,
   meshOverlayKey,
   axisConvention,
   readOnly = false,
+  onScaleChange,
 }: {
   viewerId: string;
   resourceKey: string | null;
   meshOverlayKey?: string | null;
   axisConvention: AxisConvention;
   readOnly?: boolean;
+  onScaleChange?: (spec: ScaleBarSpec | null) => void;
 }) {
   const revision = useSceneResourceRevision(resourceKey);
   const meshOverlayRev = useSceneResourceRevision(meshOverlayKey ?? null);
@@ -190,6 +282,8 @@ function EngineeringScene({
     setPickIntent,
   } = useStudyBuilderStore();
   const { cameraSyncEnabled, showMeshOverlay, announce } = useWorkspaceStore();
+  const { measureMode, measurePoints, addMeasurePoint, setMeasureMode, clearMeasurePoints } =
+    usePostProcessStore();
 
   const [hoverTris, setHoverTris] = useState<number[] | null>(null);
   const lastHoveredSeedRef = useRef<number | null>(null);
@@ -198,7 +292,7 @@ function EngineeringScene({
   const isPicking = !readOnly && (pickingActive || pickIntent !== null);
 
   useEffect(() => {
-    if (!isPicking) {
+    if (!isPicking && !measureMode) {
       setHoverTris(null);
       lastHoveredSeedRef.current = null;
       return;
@@ -206,11 +300,15 @@ function EngineeringScene({
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
         setPickIntent(null);
+        if (measureMode) {
+          setMeasureMode(false);
+          clearMeasurePoints();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isPicking, setPickIntent]);
+  }, [isPicking, measureMode, setPickIntent, setMeasureMode, clearMeasurePoints]);
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
     if (!isPicking || !resource || e.faceIndex === undefined || e.faceIndex === null) {
@@ -243,6 +341,12 @@ function EngineeringScene({
   const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
     const start = pointerDownClientRef.current;
     if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) {
+      return;
+    }
+    if (!readOnly && measureMode && resource) {
+      e.stopPropagation();
+      const basePos = sceneToCad(e.point, isZUp);
+      addMeasurePoint({ basePos });
       return;
     }
     if (
@@ -296,7 +400,17 @@ function EngineeringScene({
         syncEnabled={cameraSyncEnabled}
       />
 
+      {resource && onScaleChange && (
+        <ScaleTracker
+          targetCenter={cadToScene(resource.center, isZUp)}
+          onScaleChange={onScaleChange}
+        />
+      )}
+
       <group rotation={isZUp ? [-Math.PI / 2, 0, 0] : [0, 0, 0]}>
+        {resource && (
+          <MeasureOverlay3D points={measurePoints} modelRadius={resource.radius} />
+        )}
         {resource && (
           <mesh
             geometry={resource.geometry}
@@ -556,7 +670,18 @@ export function R3fSetupViewport({
   const t = useT();
   const pickIntent = useStudyBuilderStore((s) => s.pickIntent);
   const pickingActive = useStudyBuilderStore((s) => s.pickingActive);
-  const isPicking = !readOnly && (pickingActive || pickIntent !== null);
+  const unitSystem = useStudyBuilderStore((s) => s.unitSystem);
+  const measureMode = usePostProcessStore((s) => s.measureMode);
+  const [scaleBar, setScaleBar] = useState<ScaleBarSpec | null>(null);
+  const isPicking = !readOnly && (pickingActive || pickIntent !== null || measureMode);
+
+  useSceneResourceRevision(resourceKey);
+  const rawRes = sceneRegistry.get(resourceKey);
+  const res = rawRes?.kind === "r3f-mesh" ? rawRes : null;
+  const lengthUnit = unitSystem === "m_N_Pa" ? "m" : "mm";
+  const dimensionsText = res
+    ? `${(res.boundsMax[0] - res.boundsMin[0]).toFixed(1)} × ${(res.boundsMax[1] - res.boundsMin[1]).toFixed(1)} × ${(res.boundsMax[2] - res.boundsMin[2]).toFixed(1)} ${lengthUnit}`
+    : null;
 
   return (
     <div
@@ -576,6 +701,7 @@ export function R3fSetupViewport({
           meshOverlayKey={meshOverlayKey}
           axisConvention={axisConvention}
           readOnly={readOnly}
+          onScaleChange={setScaleBar}
         />
       </Canvas>
 
@@ -594,6 +720,15 @@ export function R3fSetupViewport({
         <div className="pointer-events-none absolute top-3 left-3 rounded bg-slate-950/75 px-2 py-1 text-[11px] font-mono-tech text-slate-300 border border-slate-800">
           {statusLabel}
         </div>
+      )}
+
+      {res && (
+        <ScaleBarOverlay
+          testId="r3f-scale-bar"
+          scaleBar={scaleBar}
+          unitLabel={lengthUnit}
+          dimensionsText={dimensionsText}
+        />
       )}
     </div>
   );

@@ -27,6 +27,7 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { sceneRegistry } from "@/engine/sceneRegistry";
+import { computeInfillEstimate } from "@/engine/infillModel";
 import { BandSectionCard } from "@/features/wizard/BandSectionCard";
 import { useT } from "@/i18n/useT";
 import { usePostProcessStore } from "@/stores/postProcessStore";
@@ -108,6 +109,23 @@ export function StudyBuilderPanel() {
     e.preventDefault();
     if (!activeProjectId || !activeGeometryId || !activeMeshId || !activeMesh) return;
 
+    const matchedMat =
+      (materialsQuery.data ?? []).find((m) => m.id === s.materialPresetId) ?? null;
+    const effectiveDensity =
+      activeGeometry && matchedMat
+        ? computeInfillEstimate({
+            volume: activeGeometry.diagnostics.volume,
+            surfaceArea: activeGeometry.diagnostics.surface_area,
+            unitSystem: s.unitSystem,
+            densityKgM3: matchedMat.density_kg_m3,
+            youngsModulus: matchedMat.youngs_modulus,
+            yieldStrength: matchedMat.yield_strength,
+            infillPercent: s.infillPercent,
+            shellThicknessMm: s.shellThicknessMm,
+            pattern: s.infillPattern,
+          }).effectiveRelativeDensity
+        : s.infillPercent / 100;
+
     const materialPayload = s.useCustomMaterial
       ? {
           name: s.customMaterial.name,
@@ -115,8 +133,14 @@ export function StudyBuilderPanel() {
           poissons_ratio: s.customMaterial.poissons_ratio,
           yield_strength: s.customMaterial.yield_strength,
           density: s.customMaterial.density,
+          relative_density: effectiveDensity,
+          infill_pattern: s.infillPattern,
         }
-      : { preset_id: s.materialPresetId };
+      : {
+          preset_id: s.materialPresetId,
+          relative_density: effectiveDensity,
+          infill_pattern: s.infillPattern,
+        };
 
     const plainRegions = s.regions.map(({ id, name, selector }) => ({
       id,

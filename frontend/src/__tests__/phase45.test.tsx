@@ -14,6 +14,12 @@ import {
   floodFillTriangles,
 } from "@/engine/floodFillPicker";
 import {
+  computeInfillEstimate,
+  computeScaleBarSpec,
+  formatMass,
+  pickNiceScaleLength,
+} from "@/engine/infillModel";
+import {
   buildBackendLoad,
   computeDirectionVector,
   KG_TO_NEWTONS,
@@ -318,5 +324,70 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     pp.setDeformMode("real");
     pp.setAnimateDeform(false);
     expect(usePostProcessStore.getState().deformMode).toBe("real");
+  });
+
+  it("computes infill weight, Gibson-Ashby effective stiffness/strength, scale bars, and 2-point ruler state", () => {
+    // 10x10x10 mm PLA cube (volume = 1000 mm^3, surfaceArea = 600 mm^2, rho = 1240 kg/m^3 -> 1.24 g solid)
+    const solid = computeInfillEstimate({
+      volume: 1000,
+      surfaceArea: 600,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1240,
+      youngsModulus: 3200,
+      yieldStrength: 50,
+      infillPercent: 100,
+      shellThicknessMm: 0,
+      pattern: "gyroid",
+    });
+    expect(solid.effectiveRelativeDensity).toBeCloseTo(1.0, 5);
+    expect(solid.effectiveMassG).toBeCloseTo(1.24, 4);
+    expect(formatMass(solid.effectiveMassG)).toBe("1.24 g");
+
+    const pure20 = computeInfillEstimate({
+      volume: 1000,
+      surfaceArea: 600,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1240,
+      youngsModulus: 3200,
+      yieldStrength: 50,
+      infillPercent: 20,
+      shellThicknessMm: 0,
+      pattern: "gyroid",
+    });
+    expect(pure20.effectiveRelativeDensity).toBeCloseTo(0.2, 5);
+    expect(pure20.effectiveMassG).toBeCloseTo(0.248, 4);
+    expect(pure20.effectiveYoungsModulus).toBeCloseTo(3200 * 0.2 ** 1.5, 2);
+
+    const walled20 = computeInfillEstimate({
+      volume: 1000,
+      surfaceArea: 600,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1240,
+      youngsModulus: 3200,
+      yieldStrength: 50,
+      infillPercent: 20,
+      shellThicknessMm: 0.8,
+      pattern: "gyroid",
+    });
+    // shellVol = 600 * 0.8 = 480, coreVol = 520, effVol = 480 + 0.2*520 = 584 -> 58.4%
+    expect(walled20.effectiveRelativeDensity).toBeCloseTo(0.584, 3);
+
+    expect(pickNiceScaleLength(24)).toBe(20);
+    expect(pickNiceScaleLength(9.5)).toBe(5);
+    const bar = computeScaleBarSpec(4.0, 96);
+    expect(bar?.worldLength).toBe(20);
+    expect(bar?.widthPx).toBe(80);
+
+    const pp = usePostProcessStore.getState();
+    pp.clearMeasurePoints();
+    pp.setMeasureMode(true);
+    pp.addMeasurePoint({ basePos: [0, 0, 0] });
+    pp.addMeasurePoint({ basePos: [10, 0, 0] });
+    expect(usePostProcessStore.getState().measurePoints.length).toBe(2);
+    // 3rd point starts a new measurement cleanly
+    pp.addMeasurePoint({ basePos: [5, 5, 0] });
+    expect(usePostProcessStore.getState().measurePoints.length).toBe(1);
+    pp.setMeasureMode(false);
+    pp.clearMeasurePoints();
   });
 });

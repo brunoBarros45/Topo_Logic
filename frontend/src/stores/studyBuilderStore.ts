@@ -6,6 +6,7 @@ import type {
   DesignZoneSchema,
   DesignZoneType,
   FilterKind,
+  InfillPattern,
   LoadCaseSchema,
   LoadDefinitionSchema,
   OptimizerKind,
@@ -147,6 +148,9 @@ export interface StudyBuilderState {
   solverKind: SolverKind;
   useCustomMaterial: boolean;
   materialPresetId: string;
+  infillPercent: number;
+  shellThicknessMm: number;
+  infillPattern: InfillPattern;
   customMaterial: {
     name: string;
     youngs_modulus: number;
@@ -188,6 +192,9 @@ export interface StudyBuilderState {
   setSolverKind: (s: SolverKind) => void;
   setUseCustomMaterial: (custom: boolean) => void;
   setMaterialPresetId: (id: string) => void;
+  setInfillPercent: (pct: number) => void;
+  setShellThicknessMm: (mm: number) => void;
+  setInfillPattern: (pattern: InfillPattern) => void;
   setCustomMaterialField: (
     field: keyof StudyBuilderState["customMaterial"],
     val: string | number,
@@ -306,6 +313,9 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   solverKind: "auto",
   useCustomMaterial: false,
   materialPresetId: "aluminum_6061_t6",
+  infillPercent: 100,
+  shellThicknessMm: 0,
+  infillPattern: "gyroid",
   customMaterial: {
     name: "Custom Alloy",
     youngs_modulus: 69000,
@@ -370,7 +380,22 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   setStudyMode: (studyMode) => set({ studyMode }),
   setSolverKind: (solverKind) => set({ solverKind }),
   setUseCustomMaterial: (useCustomMaterial) => set({ useCustomMaterial }),
-  setMaterialPresetId: (materialPresetId) => set({ materialPresetId }),
+  setMaterialPresetId: (materialPresetId) =>
+    set((s) => {
+      const isMetal =
+        materialPresetId === "steel_aisi_1020" ||
+        materialPresetId === "aluminum_6061_t6" ||
+        materialPresetId === "titanium_ti6al4v";
+      return {
+        materialPresetId,
+        infillPercent: isMetal ? 100 : s.infillPercent,
+      };
+    }),
+  setInfillPercent: (pct) =>
+    set({ infillPercent: Math.max(5, Math.min(100, Math.round(pct))) }),
+  setShellThicknessMm: (mm) =>
+    set({ shellThicknessMm: Math.max(0, Math.min(10, mm)) }),
+  setInfillPattern: (infillPattern) => set({ infillPattern }),
   setCustomMaterialField: (field, val) =>
     set((s) => ({
       customMaterial: { ...s.customMaterial, [field]: val },
