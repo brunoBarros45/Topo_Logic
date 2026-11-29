@@ -65,6 +65,21 @@ class WatertightStlReconstructor:
         verts_world = verts + origin[None, :] - 0.5 * pitch[None, :]
         mesh = trimesh.Trimesh(vertices=verts_world, faces=faces, process=True)
 
+        # Drop tiny disconnected floating fragments before smoothing
+        parts = mesh.split(only_watertight=False)
+        if len(parts) > 1:
+            areas = [float(p.area) for p in parts]
+            max_area = max(areas)
+            kept = [
+                p
+                for p, area in zip(parts, areas, strict=True)
+                if area >= 0.05 * max_area and len(p.faces) > 0
+            ]
+            if kept:
+                merged = kept[0] if len(kept) == 1 else trimesh.util.concatenate(kept)
+                if isinstance(merged, trimesh.Trimesh):
+                    mesh = merged
+
         if self._taubin_iterations > 0 and len(mesh.edges_unique) > 0:
             mesh.vertices = _taubin_smooth_vertices(
                 np.asarray(mesh.vertices, dtype=np.float64),

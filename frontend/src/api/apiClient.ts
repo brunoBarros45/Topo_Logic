@@ -6,6 +6,7 @@ import type {
   HealthResponse,
   JobResponse,
   MaterialPreset,
+  MeshQuality,
   ProjectResponse,
   TopOptHistoryResponse,
   TopOptResultSummaryResponse,
@@ -107,17 +108,25 @@ export const apiClient = {
     projectId: string;
     geometryId: string;
     elementType: "H8" | "C3D4" | "C3D10";
-    targetElementSize: number;
-  }) =>
-    fetchJson<VolumeMeshResponse>(`/api/v1/projects/${params.projectId}/meshes`, {
+    targetElementSize?: number | null;
+    quality?: MeshQuality | null;
+  }) => {
+    const payload: Record<string, unknown> = {
+      geometry_id: params.geometryId,
+      element_type: params.elementType,
+    };
+    if (params.targetElementSize != null) {
+      payload.target_element_size = params.targetElementSize;
+    }
+    if (params.quality != null) {
+      payload.quality = params.quality;
+    }
+    return fetchJson<VolumeMeshResponse>(`/api/v1/projects/${params.projectId}/meshes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        geometry_id: params.geometryId,
-        element_type: params.elementType,
-        target_element_size: params.targetElementSize,
-      }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
 
   fetchMeshSurfaceGlb: (meshId: string) =>
     fetchBinary(`/api/v1/meshes/${meshId}/surface.glb`),
@@ -161,4 +170,14 @@ export const apiClient = {
 
   fetchTopOptReconstructedGlb: (jobId: string) =>
     fetchBinary(`/api/v1/jobs/${jobId}/reconstructed.glb`),
+
+  promoteTopOptToGeometry: (
+    jobId: string,
+    unitSystem: UnitSystem,
+    axisConvention: "Z_up" | "Y_up",
+  ) =>
+    fetchJson<GeometryAssetResponse>(
+      `/api/v1/jobs/${jobId}/promote-to-geometry?unit_system=${encodeURIComponent(unitSystem)}&axis_convention=${encodeURIComponent(axisConvention)}`,
+      { method: "POST" },
+    ),
 };

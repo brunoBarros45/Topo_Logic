@@ -4,8 +4,11 @@ import { useSyncExternalStore } from "react";
 import { apiClient } from "@/api/apiClient";
 import type {
   FemStudyCreateRequest,
+  GeometryAssetResponse,
+  MeshQuality,
   TopOptStudyCreateRequest,
   UnitSystem,
+  VolumeMeshResponse,
 } from "@/api/types";
 import { sceneRegistry } from "@/engine/sceneRegistry";
 
@@ -71,9 +74,14 @@ export function useUploadGeometryMutation(projectId: string | null) {
       axisConvention: "Z_up" | "Y_up";
       autoRepair: boolean;
     }) => apiClient.uploadGeometry({ projectId: projectId!, ...params }),
-    onSuccess: () => {
-      if (projectId) {
-        return qc.invalidateQueries({ queryKey: queryKeys.geometries(projectId) });
+    onSuccess: (uploaded: GeometryAssetResponse) => {
+      const pid = uploaded.project_id ?? projectId;
+      if (pid) {
+        qc.setQueryData<GeometryAssetResponse[]>(
+          queryKeys.geometries(pid),
+          (old = []) => [uploaded, ...old.filter((g) => g.id !== uploaded.id)],
+        );
+        return qc.invalidateQueries({ queryKey: queryKeys.geometries(pid) });
       }
       return undefined;
     },
@@ -94,11 +102,17 @@ export function useGenerateMeshMutation(projectId: string | null) {
     mutationFn: (params: {
       geometryId: string;
       elementType: "H8" | "C3D4" | "C3D10";
-      targetElementSize: number;
+      targetElementSize?: number | null;
+      quality?: MeshQuality | null;
     }) => apiClient.generateMesh({ projectId: projectId!, ...params }),
-    onSuccess: () => {
-      if (projectId) {
-        return qc.invalidateQueries({ queryKey: queryKeys.meshes(projectId) });
+    onSuccess: (created: VolumeMeshResponse) => {
+      const pid = created.project_id ?? projectId;
+      if (pid) {
+        qc.setQueryData<VolumeMeshResponse[]>(
+          queryKeys.meshes(pid),
+          (old = []) => [created, ...old.filter((m) => m.id !== created.id)],
+        );
+        return qc.invalidateQueries({ queryKey: queryKeys.meshes(pid) });
       }
       return undefined;
     },
@@ -136,6 +150,33 @@ export function useSubmitTopOptMutation(projectId: string | null) {
     onSuccess: () => {
       if (projectId) {
         return qc.invalidateQueries({ queryKey: queryKeys.jobs(projectId) });
+      }
+      return undefined;
+    },
+  });
+}
+
+export function usePromoteTopOptMutation(projectId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: {
+      jobId: string;
+      unitSystem: UnitSystem;
+      axisConvention: "Z_up" | "Y_up";
+    }) =>
+      apiClient.promoteTopOptToGeometry(
+        params.jobId,
+        params.unitSystem,
+        params.axisConvention,
+      ),
+    onSuccess: (promoted: GeometryAssetResponse) => {
+      const pid = promoted.project_id ?? projectId;
+      if (pid) {
+        qc.setQueryData<GeometryAssetResponse[]>(
+          queryKeys.geometries(pid),
+          (old = []) => [promoted, ...old.filter((g) => g.id !== promoted.id)],
+        );
+        return qc.invalidateQueries({ queryKey: queryKeys.geometries(pid) });
       }
       return undefined;
     },

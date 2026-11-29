@@ -16,6 +16,8 @@ from topo_logic.domain.boundary import (
     RegionSelector,
     SupportBC,
     SupportType,
+    SurfacePatchSelector,
+    TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import (
@@ -35,8 +37,10 @@ from topo_logic.domain.geometry import (
     GeometryAsset,
     GeometryFormat,
     MeshDiagnostics,
+    MeshQuality,
     RepairReport,
     VolumeMeshSummary,
+    recommend_element_size,
 )
 from topo_logic.domain.jobs import (
     ALLOWED_JOB_TRANSITIONS,
@@ -56,9 +60,11 @@ from topo_logic.domain.results import (
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
+    BandAxis,
     FemStudyConfig,
     FilterKind,
     OptimizerKind,
+    SectionBandConfig,
     SolverKind,
     StressConstraintConfig,
     StudyType,
@@ -76,6 +82,7 @@ __all__ = [
     "MATERIAL_PRESETS_MM",
     "TERMINAL_JOB_STATUSES",
     "AxisConvention",
+    "BandAxis",
     "BoundaryRegion",
     "BoundingBox3D",
     "BoundingBoxSelector",
@@ -102,6 +109,7 @@ __all__ = [
     "LoadCaseFemSummary",
     "LoadDefinition",
     "MeshDiagnostics",
+    "MeshQuality",
     "NonWatertightMeshError",
     "OptimizerKind",
     "PlaneSelector",
@@ -111,15 +119,18 @@ __all__ = [
     "RepairReport",
     "ResourceNotFoundError",
     "ScaleGuardWarning",
+    "SectionBandConfig",
     "SolverKind",
     "StressConstraintConfig",
     "StudyType",
     "SupportBC",
     "SupportType",
+    "SurfacePatchSelector",
     "TopOptIterationEvent",
     "TopOptResultSummary",
     "TopOptStudyConfig",
     "TopoLogicError",
+    "TorqueLoad",
     "TriangleSetSelector",
     "UnderconstrainedModelError",
     "UnitSystem",
@@ -127,4 +138,5 @@ __all__ = [
     "VolumeMeshSummary",
     "WeightSavingsMetrics",
     "evaluate_scale_guard",
+    "recommend_element_size",
 ]

@@ -2,6 +2,7 @@ export type UnitSystem = "mm_N_MPa" | "m_N_Pa";
 export type AxisConvention = "Z_up" | "Y_up";
 export type GeometryFormat = "stl" | "obj" | "ply" | "step";
 export type ElementType = "H8" | "C3D4" | "C3D10";
+export type MeshQuality = "coarse" | "medium" | "fine" | "ultra";
 export type SolverKind = "auto" | "direct" | "pcg_amg";
 export type FilterKind = "cone_density" | "heaviside_projection";
 export type OptimizerKind = "oc" | "mma";
@@ -23,6 +24,8 @@ export interface HealthResponse {
   version: string;
   execution_mode: string;
   supported_formats: GeometryFormat[];
+  gmsh_available?: boolean;
+  supported_elements?: ElementType[];
 }
 
 export interface MaterialPreset {
@@ -107,6 +110,7 @@ export interface VolumeMeshResponse {
   surface_triangle_count: number;
   total_volume: number;
   min_scaled_jacobian: number;
+  volume_fidelity_percent?: number | null;
   created_at: string;
 }
 
@@ -114,7 +118,7 @@ export type RegionSelectorSchema =
   | {
       kind: "triangle_set";
       triangle_indices: number[];
-      crease_angle_deg: number;
+      crease_angle_deg?: number;
     }
   | {
       kind: "plane";
@@ -130,6 +134,12 @@ export type RegionSelectorSchema =
   | {
       kind: "cad_face_tag";
       face_tags: string[];
+    }
+  | {
+      kind: "surface_patch";
+      sample_points: [number, number, number][];
+      sample_normals: [number, number, number][];
+      search_radius: number;
     };
 
 export interface BoundaryRegionSchema {
@@ -155,6 +165,13 @@ export type LoadDefinitionSchema =
       kind: "pressure";
       region_id: string;
       magnitude: number;
+    }
+  | {
+      kind: "torque";
+      region_id: string;
+      torque_magnitude: number;
+      axis?: [number, number, number] | null;
+      origin?: [number, number, number] | null;
     };
 
 export interface LoadCaseSchema {
@@ -174,6 +191,18 @@ export interface StressConstraintSchema {
   max_von_mises: number | null;
   p_norm_exponent: number;
   use_adaptive_scaling: boolean;
+}
+
+export type BandAxis = "X" | "Y" | "Z";
+
+export interface SectionBandSchema {
+  axis: BandAxis;
+  plane1_coord: number;
+  plane2_coord: number;
+  fix_lower_cap?: boolean;
+  rigid_upper_cap?: boolean;
+  protect_outside_in_topopt?: boolean;
+  rigid_stiffness_factor?: number;
 }
 
 export type MaterialInputSchema =
@@ -198,6 +227,7 @@ export interface FemStudyCreateRequest {
   load_cases: LoadCaseSchema[];
   element_type: ElementType;
   solver_kind: SolverKind;
+  section_band?: SectionBandSchema | null;
 }
 
 export interface TopOptStudyCreateRequest {
@@ -210,6 +240,7 @@ export interface TopOptStudyCreateRequest {
   load_cases: LoadCaseSchema[];
   element_type: ElementType;
   solver_kind: SolverKind;
+  section_band?: SectionBandSchema | null;
   target_volume_fraction: number;
   penalty: number;
   e_min_ratio: number;
@@ -222,6 +253,7 @@ export interface TopOptStudyCreateRequest {
   use_continuation: boolean;
   stress_constraint: StressConstraintSchema;
   design_zones: DesignZoneSchema[];
+  preserve_boundary_regions?: boolean;
 }
 
 export interface JobResponse {

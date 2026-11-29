@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from topo_logic.domain.geometry import ElementType, VolumeMeshSummary
+from topo_logic.domain.geometry import ElementType, MeshQuality, VolumeMeshSummary
 
 
 class MeshGenerateRequest(BaseModel):
@@ -14,7 +14,8 @@ class MeshGenerateRequest(BaseModel):
 
     geometry_id: str = Field(min_length=1)
     element_type: ElementType = ElementType.H8
-    target_element_size: float = Field(gt=0.0)
+    target_element_size: float | None = Field(default=None, gt=0.0)
+    quality: MeshQuality | None = None
 
 
 class VolumeMeshResponse(BaseModel):
@@ -29,10 +30,16 @@ class VolumeMeshResponse(BaseModel):
     total_volume: float
     min_scaled_jacobian: float
     surface_triangle_count: int
+    volume_fidelity_percent: float | None = None
     created_at: datetime | None = None
 
     @classmethod
-    def from_domain(cls, summary: VolumeMeshSummary) -> VolumeMeshResponse:
+    def from_domain(
+        cls,
+        summary: VolumeMeshSummary,
+        *,
+        volume_fidelity_percent: float | None = None,
+    ) -> VolumeMeshResponse:
         return cls(
             id=summary.id,
             project_id=summary.project_id,
@@ -43,6 +50,7 @@ class VolumeMeshResponse(BaseModel):
             total_volume=summary.total_volume,
             min_scaled_jacobian=summary.min_scaled_jacobian,
             surface_triangle_count=summary.surface_triangle_count,
+            volume_fidelity_percent=volume_fidelity_percent,
             created_at=summary.created_at,
         )
 

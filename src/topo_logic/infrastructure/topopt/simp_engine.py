@@ -25,9 +25,9 @@ from topo_logic.infrastructure.fem.boundary_conditions import (
     assemble_load_vector,
     extract_dirichlet_dofs,
     resolve_regions,
+    resolve_section_band_dirichlet,
 )
 from topo_logic.infrastructure.fem.elasticity import (
-    assemble_global_stiffness,
     h8_b_matrix_at_center,
     h8_brick_stiffness,
     isotropic_constitutive_matrix,
@@ -73,9 +73,16 @@ class SimpTopologyOptimizer:
             )
 
         fem_cfg = study.fem_config
+        band = fem_cfg.section_band
         resolved_regions = resolve_regions(mesh, fem_cfg.regions)
         fixed_dofs, prescribed_vals = extract_dirichlet_dofs(
-            mesh, resolved_regions, fem_cfg.supports
+            mesh,
+            resolved_regions,
+            fem_cfg.supports,
+            allow_underconstrained=bool(band and band.fix_lower_cap),
+        )
+        fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
+            mesh, band, fixed_dofs, prescribed_vals
         )
         if np.any(prescribed_vals != 0.0):
             raise DomainValidationError(
@@ -111,21 +118,51 @@ class SimpTopologyOptimizer:
             resolved_regions=resolved_regions,
             design_zones=study.design_zones,
         )
-        free_elem_mask = ~(passive_solid | passive_void)
-        if not np.any(free_elem_mask):
-            raise DomainValidationError(
-                "Passive design zones leave zero free design elements to optimize."
-            )
 
         design_mask = ~passive_void
         v_design = float(np.sum(elem_volumes[design_mask]))
-        v_solid = float(np.sum(elem_volumes[passive_solid]))
-        target_vol = study.target_volume_fraction * v_design
-        if target_vol <= v_solid:
+        prelim_target_vol = study.target_volume_fraction * v_design
+
+        if study.preserve_boundary_regions:
+            bc_region_ids = {sup.region_id for sup in fem_cfg.supports}
+            for lc in fem_cfg.load_cases:
+                for ld in lc.loads:
+                    bc_region_ids.add(ld.region_id)
+            bc_node_mask = np.zeros(len(mesh.nodes), dtype=bool)
+            for rid in bc_region_ids:
+                reg_resolved = resolved_regions.get(rid)
+                if reg_resolved is not None and len(reg_resolved.node_indices) > 0:
+                    bc_node_mask[reg_resolved.node_indices] = True
+            bc_solid_mask = np.any(bc_node_mask[mesh.elements], axis=1) & design_mask
+            candidate_solid = passive_solid | bc_solid_mask
+            if float(np.sum(elem_volumes[candidate_solid])) < 0.75 * prelim_target_vol:
+                passive_solid = candidate_solid
+
+        if band is not None and band.protect_outside_in_topopt:
+            ax = {"X": 0, "Y": 1, "Z": 2}[band.axis.value]
+            outside_mask = (
+                (elem_centers[:, ax] <= band.plane1_coord)
+                | (elem_centers[:, ax] >= band.plane2_coord)
+            ) & design_mask
+            passive_solid = passive_solid | outside_mask
+
+        free_elem_mask = ~(passive_solid | passive_void)
+        if not np.any(free_elem_mask):
             raise DomainValidationError(
-                "Target volume is smaller than or equal to the mandatory PASSIVE_SOLID volume.",
-                details={"target_volume": target_vol, "passive_solid_volume": v_solid},
+                "Passive design zones or section band leave zero free design elements."
             )
+
+        v_solid = float(np.sum(elem_volumes[passive_solid]))
+        if band is not None and band.protect_outside_in_topopt:
+            v_free_band = float(np.sum(elem_volumes[free_elem_mask]))
+            target_vol = v_solid + study.target_volume_fraction * v_free_band
+        else:
+            target_vol = prelim_target_vol
+            if target_vol <= v_solid:
+                raise DomainValidationError(
+                    "Target volume is smaller than or equal to the mandatory PASSIVE_SOLID volume.",
+                    details={"target_volume": target_vol, "passive_solid_volume": v_solid},
+                )
 
         h_avg = (hx * hy * hz) ** (1.0 / 3.0)
         filter_radius = study.filter_radius_ratio * h_avg
@@ -165,6 +202,11 @@ class SimpTopologyOptimizer:
         rho_phys = x.copy()
         iters_done = 0
 
+        # Precompute fixed H8 global stiffness sparsity pattern once outside iteration loop
+        rows_k = np.repeat(edof, 24, axis=1).ravel()
+        cols_k = np.tile(edof, (1, 24)).ravel()
+        k0_flat = k0.ravel()
+
         for it in range(1, study.max_iterations + 1):
             if cancellation_token.is_cancelled():
                 raise JobCancelledError(f"TopOpt cancelled at iteration {it}.")
@@ -184,7 +226,8 @@ class SimpTopologyOptimizer:
             stiffness_scale = study.e_min_ratio + (rho_phys**penalty) * (
                 1.0 - study.e_min_ratio
             )
-            k_global = assemble_global_stiffness(mesh, mat, element_scale=stiffness_scale)
+            vals_k = (stiffness_scale[:, None] * k0_flat[None, :]).ravel()
+            k_global = sp.coo_matrix((vals_k, (rows_k, cols_k)), shape=(ndof, ndof)).tocsc()
             k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
 
             solve_free_rhs, u_free_list = _solve_and_reuse_factorization(
@@ -453,7 +496,7 @@ def _solve_and_reuse_factorization(
 ]:
     n_free = int(k_ff.shape[0])
     use_direct = solver_kind is SolverKind.DIRECT or (
-        solver_kind is SolverKind.AUTO and n_free < 80_000
+        solver_kind is SolverKind.AUTO and n_free < 4_500
     )
     if use_direct and n_free > 0:
         factor = spla.splu(k_ff)
@@ -465,11 +508,11 @@ def _solve_and_reuse_factorization(
         return _reuse_lu, primal
 
     primal = solve_reduced_systems(
-        k_ff, rhs_list, solver_kind=solver_kind, x0_list=x0_list
+        k_ff, rhs_list, solver_kind=solver_kind, x0_list=x0_list, rtol=1e-5
     )
 
     def _pcg_solve(adj_rhs: list[NDArray[np.float64]]) -> list[NDArray[np.float64]]:
-        return solve_reduced_systems(k_ff, adj_rhs, solver_kind=solver_kind)
+        return solve_reduced_systems(k_ff, adj_rhs, solver_kind=solver_kind, rtol=1e-5)
 
     return _pcg_solve, primal
 

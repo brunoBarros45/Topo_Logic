@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type {
+  BandAxis,
   BoundaryRegionSchema,
   DesignZoneSchema,
   DesignZoneType,
@@ -8,16 +9,121 @@ import type {
   LoadCaseSchema,
   LoadDefinitionSchema,
   OptimizerKind,
+  SectionBandSchema,
   SolverKind,
   StressConstraintSchema,
   SupportBCSchema,
   UnitSystem,
 } from "@/api/types";
+import type { FacePatchSummary } from "@/engine/floodFillPicker";
+import type { TorsionAxisSpec } from "@/engine/rotationalWarp";
+import {
+  buildBackendLoad,
+  defaultUnitForLoadKind,
+  type LoadDirectionAxis,
+  type LoadUnit,
+  type SimpleLoadKind,
+} from "@/engine/unitConversions";
 
 export interface RegionWithColor extends BoundaryRegionSchema {
   color: string;
 }
 
+export interface PatchVisualMetadata {
+  centroid: [number, number, number];
+  averageNormal: [number, number, number];
+  area: number;
+  radius: number;
+  triangleIndices: number[];
+}
+
+export interface SimpleLoadConfig {
+  regionId: string;
+  kind: SimpleLoadKind;
+  magnitude: number;
+  unit: LoadUnit;
+  axis: LoadDirectionAxis;
+  flipped: boolean;
+}
+
+export interface BandSectionState {
+  enabled: boolean;
+  axis: BandAxis;
+  plane1Ratio: number;
+  plane2Ratio: number;
+  fixLowerCap: boolean;
+  rigidUpperCap: boolean;
+  protectOutsideInTopOpt: boolean;
+}
+
+export interface BoundingBoxCorners {
+  min_corner: [number, number, number];
+  max_corner: [number, number, number];
+}
+
+export function compileSectionBand(
+  band: BandSectionState,
+  bounds: BoundingBoxCorners | null | undefined,
+): SectionBandSchema | null {
+  if (!band.enabled || !bounds) return null;
+  const axIdx = band.axis === "X" ? 0 : band.axis === "Y" ? 1 : 2;
+  const lo = bounds.min_corner[axIdx];
+  const hi = bounds.max_corner[axIdx];
+  const span = Math.max(hi - lo, 1e-6);
+  const p1 = lo + band.plane1Ratio * span;
+  const p2 = Math.max(p1 + 1e-4 * span, lo + band.plane2Ratio * span);
+  return {
+    axis: band.axis,
+    plane1_coord: p1,
+    plane2_coord: p2,
+    fix_lower_cap: band.fixLowerCap,
+    rigid_upper_cap: band.rigidUpperCap,
+    protect_outside_in_topopt: band.protectOutsideInTopOpt,
+    rigid_stiffness_factor: 500.0,
+  };
+}
+
+export function inferTorsionAxis(
+  loadCases: readonly LoadCaseSchema[],
+  regions: readonly RegionWithColor[],
+  patchMetadata: Readonly<Record<string, PatchVisualMetadata>>,
+  bounds: BoundingBoxCorners | null | undefined,
+  band: BandSectionState,
+): TorsionAxisSpec | null {
+  for (const lc of loadCases) {
+    for (const ld of lc.loads) {
+      if (ld.kind !== "torque") continue;
+      const meta = patchMetadata[ld.region_id];
+      const boxCenter: [number, number, number] = bounds
+        ? [
+            0.5 * (bounds.min_corner[0] + bounds.max_corner[0]),
+            0.5 * (bounds.min_corner[1] + bounds.max_corner[1]),
+            0.5 * (bounds.min_corner[2] + bounds.max_corner[2]),
+          ]
+        : [0, 0, 0];
+      const reg = regions.find((r) => r.id === ld.region_id);
+      let fallbackOrigin = meta?.centroid ?? boxCenter;
+      if (!meta && reg?.selector.kind === "bounding_box") {
+        fallbackOrigin = [
+          0.5 * (reg.selector.min_corner[0] + reg.selector.max_corner[0]),
+          0.5 * (reg.selector.min_corner[1] + reg.selector.max_corner[1]),
+          0.5 * (reg.selector.min_corner[2] + reg.selector.max_corner[2]),
+        ];
+      }
+      const bandAxisVec: [number, number, number] =
+        band.axis === "X" ? [1, 0, 0] : band.axis === "Y" ? [0, 1, 0] : [0, 0, 1];
+      const axis =
+        ld.axis ?? meta?.averageNormal ?? (band.enabled ? bandAxisVec : [0, 0, 1]);
+      return {
+        origin: ld.origin ?? fallbackOrigin,
+        axis,
+      };
+    }
+  }
+  return null;
+}
+
+export type PickIntent = "fixed" | "load" | "region" | null;
 export type ActiveStudyMode = "static_fem" | "topology_optimization";
 
 const REGION_PALETTE = [
@@ -47,12 +153,17 @@ export interface StudyBuilderState {
   supports: SupportBCSchema[];
   loadCases: LoadCaseSchema[];
   designZones: DesignZoneSchema[];
+  patchMetadata: Record<string, PatchVisualMetadata>;
+  simpleLoads: Record<string, SimpleLoadConfig>;
 
-  // Flood-fill picking state
+  // Interactive picking state
+  pickIntent: PickIntent;
   pickingActive: boolean;
   pickingRegionName: string;
   creaseAngleDeg: number;
   highlightedRegionId: string | null;
+  selectedLoadRegionId: string | null;
+  bandSection: BandSectionState;
 
   // TopOpt parameters
   targetVolumeFraction: number;
@@ -74,12 +185,31 @@ export interface StudyBuilderState {
     field: keyof StudyBuilderState["customMaterial"],
     val: string | number,
   ) => void;
+  setPickIntent: (intent: PickIntent) => void;
   setPickingActive: (active: boolean) => void;
   setPickingRegionName: (name: string) => void;
   setCreaseAngleDeg: (deg: number) => void;
   setHighlightedRegionId: (id: string | null) => void;
+  setSelectedLoadRegionId: (id: string | null) => void;
+  setBandSection: (patch: Partial<BandSectionState>) => void;
+  addUpperCapLoad: (bounds: BoundingBoxCorners) => string;
 
-  addFloodFillRegion: (name: string, triangleIndices: number[], creaseDeg: number) => string;
+  addFloodFillRegion: (
+    name: string,
+    triangleIndices: number[],
+    patch?: FacePatchSummary,
+  ) => string;
+  addSimpleFixedFace: (
+    name: string,
+    triangleIndices: number[],
+    patch: FacePatchSummary,
+  ) => string;
+  addSimpleLoadFace: (
+    name: string,
+    triangleIndices: number[],
+    patch: FacePatchSummary,
+  ) => string;
+  updateSimpleLoad: (regionId: string, update: Partial<SimpleLoadConfig>) => void;
   addPlaneRegion: (
     name: string,
     point: [number, number, number],
@@ -128,6 +258,39 @@ export interface StudyBuilderState {
 let seq = 1;
 const nextId = (prefix: string): string => `${prefix}-${seq++}`;
 
+function syncSimpleLoadInCases(
+  loadCases: LoadCaseSchema[],
+  cfg: SimpleLoadConfig,
+  patchMeta: PatchVisualMetadata | undefined,
+  unitSystem: UnitSystem,
+): LoadCaseSchema[] {
+  const faceNormal: [number, number, number] = patchMeta?.averageNormal ?? [0, 0, 1];
+  const compiled = buildBackendLoad(
+    {
+      regionId: cfg.regionId,
+      kind: cfg.kind,
+      magnitude: cfg.magnitude,
+      unit: cfg.unit,
+      axis: cfg.axis,
+      flipped: cfg.flipped,
+      faceNormal,
+    },
+    unitSystem,
+  );
+  const first = loadCases[0] ?? {
+    id: "lc-1",
+    name: "Load Case 1",
+    weight: 1.0,
+    loads: [],
+  };
+  const others = first.loads.filter((ld) => ld.region_id !== cfg.regionId);
+  const updatedFirst: LoadCaseSchema = {
+    ...first,
+    loads: [...others, compiled],
+  };
+  return [updatedFirst, ...loadCases.slice(1)];
+}
+
 export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   unitSystem: "mm_N_MPa",
   studyMode: "static_fem",
@@ -146,15 +309,28 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   supports: [],
   loadCases: [{ id: "lc-1", name: "Load Case 1", weight: 1.0, loads: [] }],
   designZones: [],
+  patchMetadata: {},
+  simpleLoads: {},
 
+  pickIntent: null,
   pickingActive: false,
   pickingRegionName: "Selected Face",
-  creaseAngleDeg: 22,
+  creaseAngleDeg: 25,
   highlightedRegionId: null,
+  selectedLoadRegionId: null,
+  bandSection: {
+    enabled: false,
+    axis: "Z",
+    plane1Ratio: 0.2,
+    plane2Ratio: 0.8,
+    fixLowerCap: true,
+    rigidUpperCap: true,
+    protectOutsideInTopOpt: true,
+  },
 
-  targetVolumeFraction: 0.4,
+  targetVolumeFraction: 0.5,
   penalty: 3.0,
-  filterKind: "cone_density",
+  filterKind: "heaviside_projection",
   filterRadiusRatio: 1.5,
   optimizerKind: "oc",
   moveLimit: 0.2,
@@ -167,7 +343,19 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     use_adaptive_scaling: true,
   },
 
-  setUnitSystem: (unitSystem) => set({ unitSystem }),
+  setUnitSystem: (unitSystem) =>
+    set((s) => {
+      let updatedCases = s.loadCases;
+      for (const cfg of Object.values(s.simpleLoads)) {
+        updatedCases = syncSimpleLoadInCases(
+          updatedCases,
+          cfg,
+          s.patchMetadata[cfg.regionId],
+          unitSystem,
+        );
+      }
+      return { unitSystem, loadCases: updatedCases };
+    }),
   setStudyMode: (studyMode) => set({ studyMode }),
   setSolverKind: (solverKind) => set({ solverKind }),
   setUseCustomMaterial: (useCustomMaterial) => set({ useCustomMaterial }),
@@ -176,35 +364,277 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     set((s) => ({
       customMaterial: { ...s.customMaterial, [field]: val },
     })),
-  setPickingActive: (pickingActive) => set({ pickingActive }),
+  setPickIntent: (pickIntent) =>
+    set({
+      pickIntent,
+      pickingActive: pickIntent !== null,
+    }),
+  setPickingActive: (pickingActive) =>
+    set((s) => ({
+      pickingActive,
+      pickIntent: pickingActive ? s.pickIntent ?? "region" : null,
+    })),
   setPickingRegionName: (pickingRegionName) => set({ pickingRegionName }),
   setCreaseAngleDeg: (creaseAngleDeg) => set({ creaseAngleDeg }),
   setHighlightedRegionId: (highlightedRegionId) => set({ highlightedRegionId }),
+  setSelectedLoadRegionId: (selectedLoadRegionId) => set({ selectedLoadRegionId }),
 
-  addFloodFillRegion: (name, triangleIndices, creaseDeg) => {
+  setBandSection: (patch) =>
+    set((s) => {
+      const merged = { ...s.bandSection, ...patch };
+      let p1 = Math.max(0.02, Math.min(0.93, merged.plane1Ratio));
+      let p2 = Math.max(0.07, Math.min(0.98, merged.plane2Ratio));
+      if (patch.plane1Ratio !== undefined && p1 > p2 - 0.05) {
+        p2 = Math.min(0.98, p1 + 0.05);
+        if (p1 > p2 - 0.05) p1 = Math.max(0.02, p2 - 0.05);
+      } else if (p2 < p1 + 0.05) {
+        p1 = Math.max(0.02, p2 - 0.05);
+        if (p2 < p1 + 0.05) p2 = Math.min(0.98, p1 + 0.05);
+      }
+      return {
+        bandSection: {
+          ...merged,
+          plane1Ratio: Number(p1.toFixed(3)),
+          plane2Ratio: Number(p2.toFixed(3)),
+        },
+      };
+    }),
+
+  addUpperCapLoad: (bounds) => {
+    const id = "band-upper-cap";
+    set((s) => {
+      const axIdx =
+        s.bandSection.axis === "X" ? 0 : s.bandSection.axis === "Y" ? 1 : 2;
+      const lo = bounds.min_corner[axIdx];
+      const hi = bounds.max_corner[axIdx];
+      const span = Math.max(hi - lo, 1e-6);
+      const h2 = lo + s.bandSection.plane2Ratio * span;
+      const eps = 1e-4 * span;
+
+      const minC: [number, number, number] = [
+        bounds.min_corner[0] - eps,
+        bounds.min_corner[1] - eps,
+        bounds.min_corner[2] - eps,
+      ];
+      const maxC: [number, number, number] = [
+        bounds.max_corner[0] + eps,
+        bounds.max_corner[1] + eps,
+        bounds.max_corner[2] + eps,
+      ];
+      minC[axIdx] = h2 - eps;
+
+      const centroid: [number, number, number] = [
+        0.5 * (minC[0] + maxC[0]),
+        0.5 * (minC[1] + maxC[1]),
+        0.5 * (minC[2] + maxC[2]),
+      ];
+      const normal: [number, number, number] =
+        s.bandSection.axis === "X"
+          ? [1, 0, 0]
+          : s.bandSection.axis === "Y"
+            ? [0, 1, 0]
+            : [0, 0, 1];
+      const selector: BoundaryRegionSchema["selector"] = {
+        kind: "bounding_box",
+        min_corner: minC,
+        max_corner: maxC,
+      };
+      const capRegion: RegionWithColor = {
+        id,
+        name: `Tapa superior (${s.bandSection.axis} >= Plano 2)`,
+        color: "#f59e0b",
+        selector,
+      };
+      const patchMeta: PatchVisualMetadata = {
+        centroid,
+        averageNormal: normal,
+        area: Math.max(span * span * 0.25, 1),
+        radius: 0.4 * span,
+        triangleIndices: [],
+      };
+      const existingCfg = s.simpleLoads[id] ?? {
+        regionId: id,
+        kind: "torque" as const,
+        magnitude: 10,
+        unit: "Nm" as const,
+        axis: "normal" as const,
+        flipped: false,
+      };
+      const filteredRegions = s.regions.filter((r) => r.id !== id);
+      const updatedLoadCases = syncSimpleLoadInCases(
+        s.loadCases,
+        existingCfg,
+        patchMeta,
+        s.unitSystem,
+      );
+      return {
+        regions: [...filteredRegions, capRegion],
+        patchMetadata: { ...s.patchMetadata, [id]: patchMeta },
+        simpleLoads: { ...s.simpleLoads, [id]: existingCfg },
+        loadCases: updatedLoadCases,
+        selectedLoadRegionId: id,
+        highlightedRegionId: id,
+      };
+    });
+    return id;
+  },
+
+  addFloodFillRegion: (name, triangleIndices, patch) => {
     const id = nextId("reg-face");
     set((s) => {
       const color = REGION_PALETTE[s.regions.length % REGION_PALETTE.length];
+      const selector: BoundaryRegionSchema["selector"] = patch
+        ? {
+            kind: "surface_patch",
+            sample_points: patch.samplePoints,
+            sample_normals: patch.sampleNormals,
+            search_radius: patch.searchRadius,
+          }
+        : {
+            kind: "triangle_set",
+            triangle_indices: triangleIndices,
+            crease_angle_deg: s.creaseAngleDeg,
+          };
+      const nextMeta = patch
+        ? {
+            ...s.patchMetadata,
+            [id]: {
+              centroid: patch.centroid,
+              averageNormal: patch.averageNormal,
+              area: patch.area,
+              radius: patch.radius,
+              triangleIndices,
+            },
+          }
+        : s.patchMetadata;
       return {
         highlightedRegionId: id,
         pickingActive: false,
+        pickIntent: null,
+        patchMetadata: nextMeta,
         regions: [
           ...s.regions,
-          {
-            id,
-            name: name.trim() || id,
-            color,
-            selector: {
-              kind: "triangle_set",
-              triangle_indices: triangleIndices,
-              crease_angle_deg: creaseDeg,
-            },
-          },
+          { id, name: name.trim() || id, color, selector },
         ],
       };
     });
     return id;
   },
+
+  addSimpleFixedFace: (name, triangleIndices, patch) => {
+    const id = nextId("fix-face");
+    set((s) => {
+      const reg: RegionWithColor = {
+        id,
+        name: name.trim() || `Cara fija ${s.supports.length + 1}`,
+        color: "#22c55e",
+        selector: {
+          kind: "surface_patch",
+          sample_points: patch.samplePoints,
+          sample_normals: patch.sampleNormals,
+          search_radius: patch.searchRadius,
+        },
+      };
+      return {
+        highlightedRegionId: id,
+        pickingActive: false,
+        pickIntent: null,
+        patchMetadata: {
+          ...s.patchMetadata,
+          [id]: {
+            centroid: patch.centroid,
+            averageNormal: patch.averageNormal,
+            area: patch.area,
+            radius: patch.radius,
+            triangleIndices,
+          },
+        },
+        regions: [...s.regions, reg],
+        supports: [
+          ...s.supports,
+          { region_id: id, support_type: "fixed", restrained_dofs: [true, true, true] },
+        ],
+      };
+    });
+    return id;
+  },
+
+  addSimpleLoadFace: (name, triangleIndices, patch) => {
+    const id = nextId("load-face");
+    set((s) => {
+      const reg: RegionWithColor = {
+        id,
+        name: name.trim() || `Cara carga ${Object.keys(s.simpleLoads).length + 1}`,
+        color: "#f59e0b",
+        selector: {
+          kind: "surface_patch",
+          sample_points: patch.samplePoints,
+          sample_normals: patch.sampleNormals,
+          search_radius: patch.searchRadius,
+        },
+      };
+      const meta: PatchVisualMetadata = {
+        centroid: patch.centroid,
+        averageNormal: patch.averageNormal,
+        area: patch.area,
+        radius: patch.radius,
+        triangleIndices,
+      };
+      const cfg: SimpleLoadConfig = {
+        regionId: id,
+        kind: "compression",
+        magnitude: 50,
+        unit: "kg",
+        axis: "normal",
+        flipped: false,
+      };
+      const nextLoadCases = syncSimpleLoadInCases(s.loadCases, cfg, meta, s.unitSystem);
+      return {
+        highlightedRegionId: id,
+        selectedLoadRegionId: id,
+        pickingActive: false,
+        pickIntent: null,
+        patchMetadata: { ...s.patchMetadata, [id]: meta },
+        simpleLoads: { ...s.simpleLoads, [id]: cfg },
+        regions: [...s.regions, reg],
+        loadCases: nextLoadCases,
+      };
+    });
+    return id;
+  },
+
+  updateSimpleLoad: (regionId, update) =>
+    set((s) => {
+      const cur = s.simpleLoads[regionId];
+      if (!cur) return s;
+      const nextKind = update.kind ?? cur.kind;
+      const unitChangedForKind =
+        update.kind && update.kind !== cur.kind && !update.unit
+          ? defaultUnitForLoadKind(nextKind)
+          : update.unit ?? cur.unit;
+      const updatedCfg: SimpleLoadConfig = {
+        ...cur,
+        ...update,
+        kind: nextKind,
+        unit: unitChangedForKind,
+      };
+      const updatedRegions = s.regions.map((r) =>
+        r.id === regionId
+          ? { ...r, color: updatedCfg.kind === "torque" ? "#a855f7" : "#f59e0b" }
+          : r,
+      );
+      const nextLoadCases = syncSimpleLoadInCases(
+        s.loadCases,
+        updatedCfg,
+        s.patchMetadata[regionId],
+        s.unitSystem,
+      );
+      return {
+        regions: updatedRegions,
+        simpleLoads: { ...s.simpleLoads, [regionId]: updatedCfg },
+        loadCases: nextLoadCases,
+      };
+    }),
 
   addPlaneRegion: (name, point, normal, tolerance) => {
     const id = nextId("reg-plane");
@@ -251,16 +681,26 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   },
 
   removeRegion: (id) =>
-    set((s) => ({
-      regions: s.regions.filter((r) => r.id !== id),
-      supports: s.supports.filter((sup) => sup.region_id !== id),
-      designZones: s.designZones.filter((dz) => dz.region_id !== id),
-      loadCases: s.loadCases.map((lc) => ({
-        ...lc,
-        loads: lc.loads.filter((ld) => ld.region_id !== id),
-      })),
-      highlightedRegionId: s.highlightedRegionId === id ? null : s.highlightedRegionId,
-    })),
+    set((s) => {
+      const restMeta = { ...s.patchMetadata };
+      delete restMeta[id];
+      const restSimple = { ...s.simpleLoads };
+      delete restSimple[id];
+      return {
+        regions: s.regions.filter((r) => r.id !== id),
+        supports: s.supports.filter((sup) => sup.region_id !== id),
+        designZones: s.designZones.filter((dz) => dz.region_id !== id),
+        patchMetadata: restMeta,
+        simpleLoads: restSimple,
+        selectedLoadRegionId:
+          s.selectedLoadRegionId === id ? null : s.selectedLoadRegionId,
+        loadCases: s.loadCases.map((lc) => ({
+          ...lc,
+          loads: lc.loads.filter((ld) => ld.region_id !== id),
+        })),
+        highlightedRegionId: s.highlightedRegionId === id ? null : s.highlightedRegionId,
+      };
+    }),
 
   addSupport: (regionId) =>
     set((s) => ({
@@ -293,7 +733,12 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     set((s) => ({
       loadCases: [
         ...s.loadCases,
-        { id: nextId("lc"), name: name.trim() || `Load Case ${s.loadCases.length + 1}`, weight, loads: [] },
+        {
+          id: nextId("lc"),
+          name: name.trim() || `Load Case ${s.loadCases.length + 1}`,
+          weight,
+          loads: [],
+        },
       ],
     })),
 
@@ -315,8 +760,8 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   loadCantileverPreset: (boundsMin, boundsMax) => {
     const [xmin, ymin, zmin] = boundsMin;
     const [xmax, ymax, zmax] = boundsMax;
-    const dx = Math.max(xmax - xmin, 1);
-    const tol = Math.max(dx * 1e-3, 1e-3);
+    const dx = Math.max(xmax - xmin, 1e-6);
+    const tol = Math.max(dx * 1e-3, 1e-5);
     const rootId = "preset-root";
     const tipId = "preset-tip";
     set({
@@ -352,6 +797,8 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
           loads: [{ kind: "force", region_id: tipId, force_vector: [0, 0, -500] }],
         },
       ],
+      patchMetadata: {},
+      simpleLoads: {},
       designZones: [],
       highlightedRegionId: rootId,
     });
@@ -362,7 +809,21 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
       regions: [],
       supports: [],
       loadCases: [{ id: "lc-1", name: "Load Case 1", weight: 1.0, loads: [] }],
+      patchMetadata: {},
+      simpleLoads: {},
       designZones: [],
+      pickIntent: null,
+      pickingActive: false,
       highlightedRegionId: null,
+      selectedLoadRegionId: null,
+      bandSection: {
+        enabled: false,
+        axis: "Z",
+        plane1Ratio: 0.2,
+        plane2Ratio: 0.8,
+        fixLowerCap: true,
+        rigidUpperCap: true,
+        protectOutsideInTopOpt: true,
+      },
     }),
 }));

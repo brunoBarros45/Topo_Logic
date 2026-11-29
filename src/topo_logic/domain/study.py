@@ -19,6 +19,44 @@ class StudyType(StrEnum):
     TOPOLOGY_OPTIMIZATION = "topology_optimization"
 
 
+class BandAxis(StrEnum):
+    """Coordinate axis along which the 2-plane section band is sliced."""
+
+    X = "X"
+    Y = "Y"
+    Z = "Z"
+
+
+@dataclass(frozen=True)
+class SectionBandConfig:
+    """Two-plane axial section band isolating deformation (FEM) or optimization (TopOpt)."""
+
+    axis: BandAxis = BandAxis.Z
+    plane1_coord: float = 0.0
+    plane2_coord: float = 1.0
+    fix_lower_cap: bool = True
+    rigid_upper_cap: bool = True
+    protect_outside_in_topopt: bool = True
+    rigid_stiffness_factor: float = 500.0
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.plane1_coord) and math.isfinite(self.plane2_coord)):
+            raise DomainValidationError("SectionBand plane coordinates must be finite.")
+        if self.plane1_coord >= self.plane2_coord:
+            raise DomainValidationError(
+                "SectionBand plane1_coord must be strictly smaller than plane2_coord.",
+                details={"plane1_coord": self.plane1_coord, "plane2_coord": self.plane2_coord},
+            )
+        if (
+            not math.isfinite(self.rigid_stiffness_factor)
+            or self.rigid_stiffness_factor < 1.0
+            or self.rigid_stiffness_factor > 1e5
+        ):
+            raise DomainValidationError(
+                "SectionBand rigid_stiffness_factor must be within [1.0, 1e5]."
+            )
+
+
 class SolverKind(StrEnum):
     """Linear elasticity solver selection strategy."""
 
@@ -78,11 +116,13 @@ class FemStudyConfig:
     load_cases: tuple[LoadCase, ...]
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandConfig | None = None
 
     def __post_init__(self) -> None:
         if not self.geometry_id.strip():
             raise DomainValidationError("FemStudyConfig geometry_id must not be empty.")
-        if not self.supports:
+        has_band_clamp = self.section_band is not None and self.section_band.fix_lower_cap
+        if not self.supports and not has_band_clamp:
             raise DomainValidationError("FemStudyConfig requires at least one SupportBC.")
         if not self.load_cases:
             raise DomainValidationError("FemStudyConfig requires at least one LoadCase.")
@@ -127,6 +167,7 @@ class TopOptStudyConfig:
     use_continuation: bool = True
     stress_constraint: StressConstraintConfig = StressConstraintConfig()
     design_zones: tuple[DesignZone, ...] = ()
+    preserve_boundary_regions: bool = False
 
     def __post_init__(self) -> None:
         if not (0.05 <= self.target_volume_fraction <= 0.95):

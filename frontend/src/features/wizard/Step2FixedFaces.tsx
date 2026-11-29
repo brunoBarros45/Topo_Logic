@@ -1,0 +1,119 @@
+import { Anchor, CheckCircle2, Crosshair, Trash2 } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { BandSectionCard } from "@/features/wizard/BandSectionCard";
+import { useT } from "@/i18n/useT";
+import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+
+export function Step2FixedFaces() {
+  const t = useT();
+  const { setViewportMode } = useWorkspaceStore();
+  const {
+    regions,
+    supports,
+    bandSection,
+    pickIntent,
+    highlightedRegionId,
+    setPickIntent,
+    setHighlightedRegionId,
+    removeRegion,
+  } = useStudyBuilderStore();
+
+  const fixedRegions = supports.map((sup) => ({
+    support: sup,
+    region: regions.find((r) => r.id === sup.region_id),
+  }));
+
+  const isPickingFixed = pickIntent === "fixed";
+  const hasAutoClamp = bandSection.enabled && bandSection.fixLowerCap;
+  const fixedReady = supports.length > 0 || hasAutoClamp;
+
+  return (
+    <div className="space-y-3">
+      <BandSectionCard />
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between">
+          <CardTitle>{t("wizardStep2")}</CardTitle>
+          <Badge variant={fixedReady ? "success" : "warning"}>
+            {hasAutoClamp ? `Franja + ${supports.length}` : supports.length}
+          </Badge>
+        </div>
+
+        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+          {hasAutoClamp
+            ? "La base bajo el Plano 1 ya queda fija automáticamente; opcionalmente podés fijar otras caras."
+            : "Elegí una o más caras de la pieza que quedan sujetas, atornilladas o inamovibles."}
+        </p>
+
+        <Button
+          variant={isPickingFixed ? "default" : "secondary"}
+          className={`w-full ${
+            isPickingFixed
+              ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+              : "border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/15"
+          }`}
+          onClick={() => {
+            setViewportMode("setup");
+            setPickIntent(isPickingFixed ? null : "fixed");
+          }}
+          data-testid="wizard-pick-fixed-btn"
+        >
+          <Crosshair className="h-4 w-4" aria-hidden="true" />
+          <span>{isPickingFixed ? "Tocá una cara en el 3D..." : t("pickFixedBtn")}</span>
+        </Button>
+
+        {fixedRegions.length === 0 ? (
+          <div className="rounded border border-dashed border-[var(--border-subtle)] bg-[var(--bg-app)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+            {hasAutoClamp
+              ? "Mordaza inferior bajo el Plano 1 activa."
+              : "Todavía no hay caras fijas seleccionadas."}
+          </div>
+        ) : (
+          <ul className="space-y-1.5">
+            {fixedRegions.map(({ support, region }, idx) => (
+              <li
+                key={`${support.region_id}-${idx}`}
+                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs ${
+                  highlightedRegionId === support.region_id
+                    ? "border-emerald-400 bg-emerald-500/15"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-app)]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setHighlightedRegionId(support.region_id)}
+                  className="flex items-center gap-2 text-left truncate cursor-pointer"
+                >
+                  <Anchor className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span className="truncate font-medium">
+                    {region?.name ?? support.region_id}
+                  </span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6"
+                  aria-label={`Remove fixed ${region?.name ?? support.region_id}`}
+                  onClick={() => removeRegion(support.region_id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {fixedReady && (
+          <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Sujeción lista. Podés seguir al paso de Fuerzas.</span>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

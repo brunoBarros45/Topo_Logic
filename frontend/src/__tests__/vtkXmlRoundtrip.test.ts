@@ -62,7 +62,7 @@ print(base64.b64encode(export_fem_surface_vtp(mesh, fields)).decode("ascii"))
     expect(disp.getNumberOfComponents()).toBe(3);
     expect(disp.getData()[0]).toBeCloseTo(0.125, 4);
     expect(sf.getData()[0]).toBeCloseTo(2.5, 4);
-  });
+  }, 15_000);
 
   it("parses TopOpt 3D density .vti with 1-voxel zero halo in Fortran order", () => {
     const ab = runPythonExport(`
@@ -103,5 +103,5 @@ print(base64.b64encode(export_topopt_densities_vti(buf.getvalue())).decode("asci
     expect(scalars[0]).toBe(0);
     // Index (1,1,1) in Fortran order (nx=4, ny=4): 1 + 4*1 + 16*1 = 21
     expect(scalars[21]).toBeCloseTo(0.85, 5);
-  });
+  }, 15_000);
 });

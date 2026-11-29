@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -36,7 +37,25 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Local runtime data directory for SQLite DB and artifacts.",
     )
+    serve_parser.add_argument(
+        "--persist-data",
+        action="store_true",
+        default=False,
+        help="Keep previous SQLite DB and artifacts on startup instead of starting clean.",
+    )
     return parser
+
+
+def clear_runtime_data_dir(settings: AppSettings) -> None:
+    """Remove persisted SQLite database files and artifacts so each serve starts clean."""
+    for db_file in (
+        settings.db_path,
+        settings.data_dir / "topo_logic.db-wal",
+        settings.data_dir / "topo_logic.db-shm",
+    ):
+        db_file.unlink(missing_ok=True)
+    if settings.artifacts_dir.exists():
+        shutil.rmtree(settings.artifacts_dir, ignore_errors=True)
 
 
 def _cmd_info(settings: AppSettings) -> int:
@@ -50,7 +69,9 @@ def _cmd_info(settings: AppSettings) -> int:
     return 0
 
 
-def _cmd_serve(settings: AppSettings) -> int:
+def _cmd_serve(settings: AppSettings, persist_data: bool = False) -> int:
+    if not persist_data:
+        clear_runtime_data_dir(settings)
     app = create_app(settings)
     uvicorn.run(app, host=settings.host, port=settings.port)
     return 0
@@ -73,7 +94,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.data_dir is not None:
             overrides["data_dir"] = args.data_dir
         updated_settings = settings.model_copy(update=overrides) if overrides else settings
-        return _cmd_serve(updated_settings)
+        return _cmd_serve(updated_settings, persist_data=bool(args.persist_data))
 
     parser.print_help()
     return 1

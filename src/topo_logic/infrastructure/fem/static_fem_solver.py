@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -14,6 +16,7 @@ from topo_logic.infrastructure.fem.boundary_conditions import (
     assemble_load_vector,
     extract_dirichlet_dofs,
     resolve_regions,
+    resolve_section_band_dirichlet,
 )
 from topo_logic.infrastructure.fem.elasticity import assemble_global_stiffness
 from topo_logic.infrastructure.fem.linear_solvers import solve_reduced_systems
@@ -36,14 +39,24 @@ class StaticFemSolver:
         mesh_payload: bytes,
         study: FemStudyConfig,
         cancellation_token: CancellationToken,
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[FemResultSummary, bytes]:
         if cancellation_token.is_cancelled():
             raise JobCancelledError("FEM job cancelled before assembly.")
 
         mesh = deserialize_volume_mesh(mesh_payload)
+        if on_progress is not None:
+            on_progress(0.25, "Resolving boundary conditions and loads...")
         resolved_regions = resolve_regions(mesh, study.regions)
+        has_band_clamp = bool(study.section_band and study.section_band.fix_lower_cap)
         fixed_dofs, prescribed_vals = extract_dirichlet_dofs(
-            mesh, resolved_regions, study.supports
+            mesh,
+            resolved_regions,
+            study.supports,
+            allow_underconstrained=has_band_clamp,
+        )
+        fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
+            mesh, study.section_band, fixed_dofs, prescribed_vals
         )
 
         ndof = 3 * len(mesh.nodes)
@@ -51,7 +64,20 @@ class StaticFemSolver:
         fixed_mask[fixed_dofs] = True
         free_dofs = np.flatnonzero(~fixed_mask).astype(np.int32)
 
-        k_global = assemble_global_stiffness(mesh, study.material)
+        element_scale: NDArray[np.float64] | None = None
+        if study.section_band is not None and study.section_band.rigid_upper_cap:
+            ax = {"X": 0, "Y": 1, "Z": 2}[study.section_band.axis.value]
+            elem_centers = mesh.nodes[mesh.elements].mean(axis=1)
+            element_scale = np.ones(len(mesh.elements), dtype=np.float64)
+            element_scale[elem_centers[:, ax] >= study.section_band.plane2_coord] = (
+                study.section_band.rigid_stiffness_factor
+            )
+
+        if on_progress is not None:
+            on_progress(0.40, "Assembling global stiffness matrix K...")
+        k_global = assemble_global_stiffness(
+            mesh, study.material, element_scale=element_scale
+        )
         k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
         k_fc = k_global[free_dofs, :][:, fixed_dofs].tocsc()
 
@@ -74,9 +100,14 @@ class StaticFemSolver:
         if cancellation_token.is_cancelled():
             raise JobCancelledError("FEM job cancelled before linear solve.")
 
+        if on_progress is not None:
+            on_progress(0.60, "Solving linear system K·u = f...")
         u_free_list = solve_reduced_systems(
             k_ff, rhs_list, solver_kind=study.solver_kind
         )
+
+        if on_progress is not None:
+            on_progress(0.82, "Recovering Von Mises stresses and safety factors...")
 
         length_unit = "mm" if study.material.unit_system is UnitSystem.MM_N_MPA else "m"
         stress_unit = "MPa" if study.material.unit_system is UnitSystem.MM_N_MPA else "Pa"

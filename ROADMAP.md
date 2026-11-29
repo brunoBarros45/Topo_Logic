@@ -71,6 +71,16 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 
 ---
 
+## Phase 4.5 — Intuitive UX Redesign, Small-Part Meshing & Torque Loads ✅ Done
+- **4-Step Simple Mode (Default) + Advanced Mode Toggle**:
+  - Auto-initialized workspace project, hover-preview face selection on smooth CAD geometry (`SurfacePatchSelector`), 1-click **Compression / Tension / Shear / Torque (`TorqueLoad`)** with `kg`/`N`/`kN`/`MPa`/`N·m`/`kg·cm` conversions, live 3D force arrows & circular torque rings (`LoadGlyphs3D`), and safety-factor traffic-light summary.
+- **Scale-Invariant Meshing (`Gmsh` Conformal + Improved `H8`)**:
+  - `recommend_element_size` ($2V/A$ thickness estimation, 4 quality presets), automatic standalone `Gmsh` CLI discovery + `HighOrderOptimize` for smooth `C3D10` FEM meshes, vectorized `C3D4`/`C3D10` NumPy assembly, and `VoxelH8Mesher` `2×2×2` supersampling + 6-connectivity island cleanup.
+- **VTK.js Deformation Fixes**:
+  - Independent `vtkPoints` (immutable ghost wireframe), bounding-box-normalized auto visual scale (`Auto` vs `Real 1×`), `resetCameraClippingRange()` updates, and `Z_up` initial camera parity.
+
+---
+
 ## Phase 5 — Autodesk Fusion 360 Add-In & Cloud Infrastructure 📋 Planned
 - **Autodesk Fusion 360 Add-In (`integrations/fusion360/`) — Hybrid API Mode**:
   - Thin Python add-in (`adsk.core` / `adsk.fusion`) connecting to either an auto-launched local `topo-logic serve` daemon or a remote `Topo_Logic` server (avoiding dependency clashes inside Fusion's embedded Python).

@@ -101,6 +101,24 @@ class JobService:
         self._publish(updated, event_type=f"job.{new_status.value}")
         return updated
 
+    def update_progress(
+        self,
+        job_id: str,
+        *,
+        progress: float,
+        message: str | None = None,
+        publish: bool = True,
+    ) -> JobRecord:
+        """Persist intra-stage progress updates for polling and live WebSocket streams."""
+        current = self.get_job(job_id)
+        if current.is_terminal:
+            return current
+        updated = current.with_progress(progress, message=message)
+        self._job_repo.save(updated)
+        if publish:
+            self._publish(updated, event_type="job.progress")
+        return updated
+
     def cancel_job(self, job_id: str) -> JobRecord:
         """Signal cooperative cancellation and transition non-terminal jobs to CANCELLED."""
         current = self.get_job(job_id)

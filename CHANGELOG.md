@@ -4,6 +4,33 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0-alpha] - 2026-11-29 — Phase 4.5: Simple/Advanced UX, Section Band, Fast TopOpt & Clean Sessions
+
+### Added
+- **Pure Domain & FEM Engine (`TorqueLoad`, `SurfacePatchSelector`, `MeshQuality`, `SectionBandConfig`)**:
+  - Added `SurfacePatchSelector` (`scipy.spatial.cKDTree` projection from smooth CAD surface samples onto `C3D10`, `C3D4`, and `H8` meshes) and `TorqueLoad` (pure area-weighted tangential torsional couple with zero net force).
+  - Added `SectionBandConfig` (`BandAxis` X/Y/Z, `plane1_coord`, `plane2_coord`) allowing 2-plane banded isolation in FEM (clamped lower cap, stiffened rigid upper cap, deformable interior band) and outside-band solid protection in TopOpt.
+  - Added scale-invariant `recommend_element_size` (`coarse`, `medium`, `fine`, `ultra` based on $2V/A$ characteristic thickness, supporting millimeter and meter parts cleanly).
+  - Vectorized `C3D4` and `C3D10` stiffness assembly and nodal stress recovery in NumPy (`elasticity.py`, `postprocess.py`).
+- **Dual Meshing & Standalone Gmsh Discovery**:
+  - Upgraded `GmshCliMesher` (`discover_gmsh_executable`, primary `ClassifySurfaces` + `Mesh.HighOrderOptimize = 1` with discrete fallback, STL binary header sanitizer, vectorized MSH2 parser & boundary extractor) for fast conformal `C3D10` FEM meshes while preserving strict MIT core licensing.
+  - Upgraded `VoxelH8Mesher` with `2×2×2` supersampling for thin walls and 6-connectivity island filtering (`scipy.ndimage.label`).
+- **API Capability Discovery, One-Click Re-Validation & Ephemeral Sessions**:
+  - `GET /api/v1/health` exposes `gmsh_available` and `supported_elements`.
+  - `POST /api/v1/projects/{id}/meshes` accepts optional `quality` preset and returns `volume_fidelity_percent`.
+  - `POST /api/v1/jobs/{id}/promote-to-geometry` promotes a TopOpt reconstructed STL into an active geometry asset for 1-click post-optimization FEM validation.
+  - `topo-logic serve` now starts clean by clearing stale SQLite DB/WAL/SHM and `artifacts/` on launch (opt-in `--persist-data` flag to retain previous data).
+- **Total Frontend UX Redesign (`Simple Mode` Default + `Advanced Mode`)**:
+  - 4-step **Simple Wizard** (`Part & Material -> Fixed Faces -> Loads & Torque -> Results`) with quality preset buttons, 1-click hover-preview face picking, Compression / Tension / Shear / Torque (`kg`, `N`, `kN`, `MPa`, `N·m`, `kg·cm`, `N·mm`), `Flip direction` toggle, 3D arrow/torque-ring glyphs (`LoadGlyphs3D`), 2-plane `BandSectionCard` + translucent 3D section planes, safety-factor traffic-light card, **"Restablecer pieza original"** reset action, and `Modo Simple` / `Modo Avanzado` switch.
+  - **Rodrigues Rotational Torsion Warp** (`applyDisplacementWarp`) eliminating linear radial cone expansion under large torsion twist angles, plus large-displacement (`>5%`) linear-FEM warning.
+
+### Changed / Improved
+- **5–10× Faster 3D SIMP Topology Optimization**: Lowered 3D `AUTO` linear solver threshold (`linear_solvers.py`, `simp_engine.py`) to `4,500` DOFs using warm-started `pyamg` PCG (`rtol=1e-5` with direct LU fallback) and precomputed COO stiffness sparsity indices; added `preserve_boundary_regions=True` and floating island cleanup.
+- **Clean Empty Session Startup & History Removal**: Removed preloaded auto-selection of stale geometries/meshes, removed saved simulation job history and cross-job comparison UI (`SimulationCompare`), and ensured every fresh session or browser reload starts cleanly with an empty 3D viewport (`empty-viewport-hint`).
+
+### Fixed
+- **CAD Shading & VTK.js Stability**: Added `applyCadCreaseNormals` (`toCreasedNormals` 35°) with studio lighting & `<Edges>`, fixed VTK.js tab-switch remount disappearance (`marchingCubes.update()`, `setInputData`, `requestAnimationFrame`), kept ghost wireframe immutable, defaulted deformation display to `1×` physical scale (with optional `Exagerar deformación` switch), and fixed WebSocket progress bar stalling via monotonic FEM/TopOpt progress reporting and `useJobStream` stability.
+
 ## [0.4.0-alpha] - 2026-11-19 — Milestone 4: Binary Exchange Formats, Multi-Format CAD & Web Frontend
 
 ### Added

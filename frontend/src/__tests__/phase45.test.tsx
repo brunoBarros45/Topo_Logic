@@ -1,0 +1,236 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import * as THREE from "three";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "@/App";
+import {
+  buildTriangleAdjacency,
+  computePatchSummary,
+  floodFillTriangles,
+} from "@/engine/floodFillPicker";
+import {
+  buildBackendLoad,
+  computeDirectionVector,
+  KG_TO_NEWTONS,
+  toNewtons,
+  toSolverTorque,
+} from "@/engine/unitConversions";
+import { computeAutoDeformFactor } from "@/features/viewport/VtkResultsViewport";
+import { applyDisplacementWarp } from "@/engine/rotationalWarp";
+import { applyCadCreaseNormals, sceneRegistry } from "@/engine/sceneRegistry";
+import { usePostProcessStore } from "@/stores/postProcessStore";
+import { compileSectionBand, useStudyBuilderStore } from "@/stores/studyBuilderStore";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+
+function wrapWithQuery(children: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+describe("Unit Conversions & Intuitive Load Compilation", () => {
+  it("converts kg, kN, Nm, and kg·cm accurately to solver units", () => {
+    expect(toNewtons(10, "kg")).toBeCloseTo(10 * KG_TO_NEWTONS, 4);
+    expect(toNewtons(2.5, "kN")).toBeCloseTo(2500, 4);
+    expect(toSolverTorque(5, "Nm", "mm_N_MPa")).toBeCloseTo(5000, 4);
+    expect(toSolverTorque(5, "Nm", "m_N_Pa")).toBeCloseTo(5, 4);
+    expect(toSolverTorque(10, "kgcm", "mm_N_MPa")).toBeCloseTo(10 * KG_TO_NEWTONS * 10, 3);
+  });
+
+  it("computes inward compression, outward tension, and flips directions cleanly", () => {
+    const faceNormal: [number, number, number] = [0, 0, 1];
+    expect(computeDirectionVector("compression", "normal", faceNormal, false)).toEqual([
+      -0,
+      -0,
+      -1,
+    ]);
+    expect(computeDirectionVector("compression", "normal", faceNormal, true)).toEqual([
+      0, 0, 1,
+    ]);
+    expect(computeDirectionVector("tension", "normal", faceNormal, false)).toEqual([
+      0, 0, 1,
+    ]);
+
+    const torquePayload = buildBackendLoad(
+      {
+        regionId: "face-1",
+        kind: "torque",
+        magnitude: 12,
+        unit: "Nm",
+        axis: "normal",
+        flipped: false,
+        faceNormal: [1, 0, 0],
+      },
+      "mm_N_MPa",
+    );
+    expect(torquePayload).toEqual({
+      kind: "torque",
+      region_id: "face-1",
+      torque_magnitude: 12000,
+      axis: [1, 0, 0],
+    });
+  });
+});
+
+describe("Scale-Invariant Flood-Fill & VTK Auto-Deformation", () => {
+  it("selects planar face on micro meter-scale geometry (0.005 m) and computes patch summary", () => {
+    const microBox = new THREE.BoxGeometry(0.005, 0.002, 0.002);
+    const nonIndexed = microBox.toNonIndexed();
+    const adj = buildTriangleAdjacency(nonIndexed);
+    const picked = floodFillTriangles(adj, 0, 22);
+    expect(picked.length).toBe(2);
+
+    const summary = computePatchSummary(nonIndexed, picked);
+    expect(summary.area).toBeGreaterThan(0);
+    expect(summary.samplePoints.length).toBe(2);
+    expect(summary.searchRadius).toBeGreaterThan(0);
+    microBox.dispose();
+    nonIndexed.dispose();
+  });
+
+  it("auto-normalizes visual deformation factor independently of stiffness scale", () => {
+    // 100 mm diagonal, max displacement 0.01 mm, 10% visual target => factor = 1000
+    const factor = computeAutoDeformFactor([0, 80, 0, 60, 0, 0], 0.01, 10);
+    expect(factor).toBeCloseTo(1000, 1);
+    expect(computeAutoDeformFactor([0, 80, 0, 60, 0, 0], 0, 10)).toBe(0);
+  });
+});
+
+describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useWorkspaceStore.setState({
+      uiMode: "simple",
+      wizardStep: 1,
+      activeProjectId: "proj-1",
+      activeGeometryId: null,
+      activeMeshId: null,
+      activeJobId: null,
+    });
+    useStudyBuilderStore.getState().resetStudy();
+  });
+
+  it("starts in Simple Mode with 4-step wizard and switches to Advanced Mode preserving state", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/health")) {
+          return {
+            ok: true,
+            json: async () => ({
+              status: "ok",
+              version: "0.5.0a0",
+              execution_mode: "local_first",
+              supported_formats: ["stl", "obj", "ply", "step"],
+              gmsh_available: true,
+              supported_elements: ["H8", "C3D4", "C3D10"],
+            }),
+          };
+        }
+        if (url.includes("/projects") && !url.includes("/geometries") && !url.includes("/meshes") && !url.includes("/jobs")) {
+          return {
+            ok: true,
+            json: async () => [
+              { id: "proj-1", name: "Mi Proyecto", description: "", created_at: "2026-11-28T00:00:00Z" },
+            ],
+          };
+        }
+        return { ok: true, json: async () => [] };
+      }),
+    );
+
+    render(wrapWithQuery(<App />));
+    expect(screen.getByTestId("wizard-step-1")).toBeInTheDocument();
+    expect(screen.getByTestId("wizard-step-4")).toBeInTheDocument();
+    expect(screen.getByTestId("empty-viewport-hint")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("ui-mode-advanced-btn"));
+    expect(screen.getByRole("tab", { name: /Modelo|Model/i })).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("ui-mode-simple-btn"));
+    expect(screen.getByTestId("wizard-step-2")).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("starts with empty selection, omits compareJobId, and clears activeJobId when geometry changes", () => {
+    const initial = useWorkspaceStore.getState();
+    expect(initial.activeGeometryId).toBeNull();
+    expect(initial.activeMeshId).toBeNull();
+    expect(initial.activeJobId).toBeNull();
+    expect("compareJobId" in initial).toBe(false);
+
+    initial.setActiveGeometryId("geom-1");
+    initial.setActiveMeshId("mesh-1");
+    initial.setActiveJobId("job-1");
+    expect(useWorkspaceStore.getState().activeJobId).toBe("job-1");
+
+    useWorkspaceStore.getState().setActiveGeometryId("geom-2");
+    const afterChange = useWorkspaceStore.getState();
+    expect(afterChange.activeGeometryId).toBe("geom-2");
+    expect(afterChange.activeMeshId).toBeNull();
+    expect(afterChange.activeJobId).toBeNull();
+  });
+
+  it("defaults to real 1x deformation, reconstructed GLB TopOpt view, and splits sharp CAD crease normals", () => {
+    const ppState = usePostProcessStore.getState();
+    expect(ppState.deformMode).toBe("real");
+    expect(ppState.topOptViewMode).toBe("reconstructed_glb");
+
+    const indexedBox = new THREE.BoxGeometry(10, 10, 10);
+    const creased = applyCadCreaseNormals(indexedBox, 35);
+    const res = sceneRegistry.registerR3fGeometry("test-crease-box", creased);
+    // toCreasedNormals expands to non-indexed 36 vertices (12 triangles * 3) with crisp normals
+    expect(res.vertexCount).toBe(36);
+    expect(res.geometry.getAttribute("normal")).toBeDefined();
+    sceneRegistry.deleteResource("test-crease-box");
+  });
+
+  it("applies Rodrigues rotational warp without radial cone expansion under large twist angles", () => {
+    const r = 10;
+    const base = new Float32Array([r, 0, 15, 0, 0, 15]);
+    // Tangential displacements corresponding to theta = 60 deg and 90 deg
+    const theta60 = Math.PI / 3;
+    const disp60 = new Float32Array([0, r * theta60, 0.2, 0, 0, 0.2]);
+    const out = new Float32Array(6);
+
+    applyDisplacementWarp(base, disp60, out, 1, {
+      origin: [0, 0, 0],
+      axis: [0, 0, 1],
+    });
+    const newRadius = Math.hypot(out[0], out[1]);
+    expect(newRadius).toBeCloseTo(r, 4);
+    expect(out[0]).toBeCloseTo(r * Math.cos(theta60), 4);
+    expect(out[1]).toBeCloseTo(r * Math.sin(theta60), 4);
+    expect(out[2]).toBeCloseTo(15.2, 4);
+    // Axis center point stays centered axially without NaN
+    expect(out[5]).toBeCloseTo(15.2, 4);
+  });
+
+  it("enforces plane1 <= plane2 - 0.05 gap and compiles physical SectionBand coordinates", () => {
+    const store = useStudyBuilderStore.getState();
+    store.setBandSection({ enabled: true, axis: "Z", plane1Ratio: 0.9, plane2Ratio: 0.4 });
+    const band = useStudyBuilderStore.getState().bandSection;
+    expect(band.plane2Ratio - band.plane1Ratio).toBeGreaterThanOrEqual(0.049);
+
+    store.setBandSection({ enabled: true, axis: "Z", plane1Ratio: 0.25, plane2Ratio: 0.75 });
+    const compiled = compileSectionBand(useStudyBuilderStore.getState().bandSection, {
+      min_corner: [-5, -5, 0],
+      max_corner: [5, 5, 40],
+    });
+    expect(compiled).toEqual({
+      axis: "Z",
+      plane1_coord: 10,
+      plane2_coord: 30,
+      fix_lower_cap: true,
+      rigid_upper_cap: true,
+      protect_outside_in_topopt: true,
+      rigid_stiffness_factor: 500,
+    });
+  });
+});

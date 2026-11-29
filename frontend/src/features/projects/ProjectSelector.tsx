@@ -1,5 +1,5 @@
 import { FolderPlus } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 
 import { useCreateProjectMutation, useProjectsQuery } from "@/api/queries";
 import { Button } from "@/components/ui/button";
@@ -30,12 +30,6 @@ export function ProjectSelector() {
     () => projectsQuery.data ?? [],
     [projectsQuery.data],
   );
-
-  useEffect(() => {
-    if (!activeProjectId && projects.length > 0) {
-      setActiveProjectId(projects[0].id);
-    }
-  }, [activeProjectId, projects, setActiveProjectId]);
 
   const showNameError = (nameTouched || submitAttempted) && name.trim().length < 2;
 

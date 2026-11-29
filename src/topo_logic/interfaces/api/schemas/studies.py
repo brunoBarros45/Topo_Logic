@@ -20,6 +20,8 @@ from topo_logic.domain.boundary import (
     RegionSelector,
     SupportBC,
     SupportType,
+    SurfacePatchSelector,
+    TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import DomainValidationError, ResourceNotFoundError
@@ -35,9 +37,11 @@ from topo_logic.domain.results import (
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
+    BandAxis,
     FemStudyConfig,
     FilterKind,
     OptimizerKind,
+    SectionBandConfig,
     SolverKind,
     StressConstraintConfig,
     TopOptStudyConfig,
@@ -68,11 +72,19 @@ class CadFaceTagSelectorSchema(BaseModel):
     face_tags: list[str] = Field(min_length=1)
 
 
+class SurfacePatchSelectorSchema(BaseModel):
+    kind: Literal["surface_patch"] = "surface_patch"
+    sample_points: list[tuple[float, float, float]] = Field(min_length=1)
+    sample_normals: list[tuple[float, float, float]] = Field(min_length=1)
+    search_radius: float = Field(gt=0.0)
+
+
 RegionSelectorSchema = Annotated[
     TriangleSetSelectorSchema
     | PlaneSelectorSchema
     | BoundingBoxSelectorSchema
-    | CadFaceTagSelectorSchema,
+    | CadFaceTagSelectorSchema
+    | SurfacePatchSelectorSchema,
     Field(discriminator="kind"),
 ]
 
@@ -96,6 +108,12 @@ class BoundaryRegionSchema(BaseModel):
             sel = BoundingBoxSelector(
                 min_corner=self.selector.min_corner,
                 max_corner=self.selector.max_corner,
+            )
+        elif isinstance(self.selector, SurfacePatchSelectorSchema):
+            sel = SurfacePatchSelector(
+                sample_points=tuple(self.selector.sample_points),
+                sample_normals=tuple(self.selector.sample_normals),
+                search_radius=self.selector.search_radius,
             )
         else:
             sel = CadFaceTagSelector(tuple(self.selector.face_tags))
@@ -129,8 +147,16 @@ class PressureLoadSchema(BaseModel):
     magnitude: float
 
 
+class TorqueLoadSchema(BaseModel):
+    kind: Literal["torque"] = "torque"
+    region_id: str = Field(min_length=1)
+    torque_magnitude: float
+    axis: tuple[float, float, float] | None = None
+    origin: tuple[float, float, float] | None = None
+
+
 LoadDefinitionSchema = Annotated[
-    ForceLoadSchema | PressureLoadSchema,
+    ForceLoadSchema | PressureLoadSchema | TorqueLoadSchema,
     Field(discriminator="kind"),
 ]
 
@@ -148,9 +174,18 @@ class LoadCaseSchema(BaseModel):
                 domain_loads.append(
                     ForceLoad(region_id=load.region_id, force_vector=load.force_vector)
                 )
-            else:
+            elif isinstance(load, PressureLoadSchema):
                 domain_loads.append(
                     PressureLoad(region_id=load.region_id, magnitude=load.magnitude)
+                )
+            else:
+                domain_loads.append(
+                    TorqueLoad(
+                        region_id=load.region_id,
+                        torque_magnitude=load.torque_magnitude,
+                        axis=load.axis,
+                        origin=load.origin,
+                    )
                 )
         return LoadCase(
             id=self.id,
@@ -201,6 +236,27 @@ class MaterialInputSchema(BaseModel):
         )
 
 
+class SectionBandSchema(BaseModel):
+    axis: BandAxis = BandAxis.Z
+    plane1_coord: float
+    plane2_coord: float
+    fix_lower_cap: bool = True
+    rigid_upper_cap: bool = True
+    protect_outside_in_topopt: bool = True
+    rigid_stiffness_factor: float = Field(default=500.0, ge=1.0, le=1e5)
+
+    def to_domain(self) -> SectionBandConfig:
+        return SectionBandConfig(
+            axis=self.axis,
+            plane1_coord=self.plane1_coord,
+            plane2_coord=self.plane2_coord,
+            fix_lower_cap=self.fix_lower_cap,
+            rigid_upper_cap=self.rigid_upper_cap,
+            protect_outside_in_topopt=self.protect_outside_in_topopt,
+            rigid_stiffness_factor=self.rigid_stiffness_factor,
+        )
+
+
 class FemStudyCreateRequest(BaseModel):
     """Request payload to submit a multi-loadcase 3D linear static FEM job."""
 
@@ -209,10 +265,11 @@ class FemStudyCreateRequest(BaseModel):
     unit_system: UnitSystem = UnitSystem.MM_N_MPA
     material: MaterialInputSchema
     regions: list[BoundaryRegionSchema] = Field(min_length=1)
-    supports: list[SupportBCSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
     load_cases: list[LoadCaseSchema] = Field(min_length=1)
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
 
     def to_domain(self) -> FemStudyConfig:
         return FemStudyConfig(
@@ -223,6 +280,7 @@ class FemStudyCreateRequest(BaseModel):
             load_cases=tuple(lc.to_domain() for lc in self.load_cases),
             element_type=self.element_type,
             solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
         )
 
 
@@ -327,10 +385,11 @@ class TopOptStudyCreateRequest(BaseModel):
     unit_system: UnitSystem = UnitSystem.MM_N_MPA
     material: MaterialInputSchema
     regions: list[BoundaryRegionSchema] = Field(min_length=1)
-    supports: list[SupportBCSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
     load_cases: list[LoadCaseSchema] = Field(min_length=1)
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
 
     target_volume_fraction: float = Field(ge=0.05, le=0.95)
     penalty: float = Field(default=3.0, ge=1.0)
@@ -344,6 +403,7 @@ class TopOptStudyCreateRequest(BaseModel):
     use_continuation: bool = True
     stress_constraint: StressConstraintSchema = Field(default_factory=StressConstraintSchema)
     design_zones: list[DesignZoneSchema] = Field(default_factory=list)
+    preserve_boundary_regions: bool = False
 
     def to_domain(self) -> TopOptStudyConfig:
         fem_config = FemStudyConfig(
@@ -354,6 +414,7 @@ class TopOptStudyCreateRequest(BaseModel):
             load_cases=tuple(lc.to_domain() for lc in self.load_cases),
             element_type=self.element_type,
             solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
         )
         return TopOptStudyConfig(
             fem_config=fem_config,
@@ -369,6 +430,7 @@ class TopOptStudyCreateRequest(BaseModel):
             use_continuation=self.use_continuation,
             stress_constraint=self.stress_constraint.to_domain(),
             design_zones=tuple(z.to_domain() for z in self.design_zones),
+            preserve_boundary_regions=self.preserve_boundary_regions,
         )
 
 

@@ -1,7 +1,11 @@
-import { Activity, Languages, Moon, Sun } from "lucide-react";
-import { useEffect } from "react";
+import { Activity, Languages, Moon, SlidersHorizontal, Sparkles, Sun } from "lucide-react";
+import { useEffect, useRef } from "react";
 
-import { useHealthQuery } from "@/api/queries";
+import {
+  useCreateProjectMutation,
+  useHealthQuery,
+  useJobsQuery,
+} from "@/api/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -12,6 +16,7 @@ import { ProjectSelector } from "@/features/projects/ProjectSelector";
 import { JobsResultsPanel } from "@/features/results/JobsResultsPanel";
 import { StudyBuilderPanel } from "@/features/study-builder/StudyBuilderPanel";
 import { ViewportHost } from "@/features/viewport/ViewportHost";
+import { SimpleWizardSidebar } from "@/features/wizard/SimpleWizardSidebar";
 import { useT } from "@/i18n/useT";
 import {
   syncThemeFromStorageEvent,
@@ -22,16 +27,43 @@ import {
 export function App() {
   const t = useT();
   const {
+    activeProjectId,
+    activeJobId,
+    uiMode,
     sidebarTab,
     themeMode,
     locale,
     statusAnnouncement,
+    setActiveProjectId,
+    setUiMode,
     setSidebarTab,
     setThemeMode,
     setLocale,
   } = useWorkspaceStore();
 
   const healthQuery = useHealthQuery();
+  const createProject = useCreateProjectMutation();
+  const jobsQuery = useJobsQuery(activeProjectId);
+
+  const autoProjectAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (
+      !activeProjectId &&
+      !autoProjectAttemptedRef.current &&
+      !createProject.isPending
+    ) {
+      autoProjectAttemptedRef.current = true;
+      void createProject
+        .mutateAsync({
+          name: "Sesión actual",
+          description: "Espacio de trabajo limpio de sesión",
+        })
+        .then((created) => setActiveProjectId(created.id))
+        .catch(() => {
+          autoProjectAttemptedRef.current = false;
+        });
+    }
+  }, [activeProjectId, createProject, setActiveProjectId]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -46,6 +78,10 @@ export function App() {
     const next = themeMode === "dark" ? "light" : themeMode === "light" ? "system" : "dark";
     setThemeMode(next);
   };
+
+  const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
+  const showConvergence =
+    uiMode === "advanced" || activeJob?.study_type === "topology_optimization";
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -70,7 +106,34 @@ export function App() {
             </div>
           </div>
 
-          <ProjectSelector />
+          <div
+            role="group"
+            aria-label="Interface Mode"
+            className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-0.5"
+          >
+            <Button
+              variant={uiMode === "simple" ? "default" : "ghost"}
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => setUiMode("simple")}
+              data-testid="ui-mode-simple-btn"
+            >
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              <span>{t("modeSimple")}</span>
+            </Button>
+            <Button
+              variant={uiMode === "advanced" ? "default" : "ghost"}
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => setUiMode("advanced")}
+              data-testid="ui-mode-advanced-btn"
+            >
+              <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+              <span>{t("modeAdvanced")}</span>
+            </Button>
+          </div>
+
+          {uiMode === "advanced" && <ProjectSelector />}
         </div>
 
         <nav aria-label="Workspace Settings" className="flex items-center gap-2">
@@ -123,30 +186,34 @@ export function App() {
           aria-label="CAE Inspector"
           className="w-80 lg:w-96 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col min-h-0"
         >
-          <Tabs
-            value={sidebarTab}
-            onValueChange={(v) => setSidebarTab(v as SidebarTab)}
-            className="flex flex-col h-full min-h-0 p-2.5"
-          >
-            <TabsList className="grid grid-cols-3 w-full shrink-0">
-              <TabsTrigger value="model">{t("tabModel")}</TabsTrigger>
-              <TabsTrigger value="physics">{t("tabPhysics")}</TabsTrigger>
-              <TabsTrigger value="results">{t("tabResults")}</TabsTrigger>
-            </TabsList>
+          {uiMode === "simple" ? (
+            <SimpleWizardSidebar />
+          ) : (
+            <Tabs
+              value={sidebarTab}
+              onValueChange={(v) => setSidebarTab(v as SidebarTab)}
+              className="flex flex-col h-full min-h-0 p-2.5"
+            >
+              <TabsList className="grid grid-cols-3 w-full shrink-0">
+                <TabsTrigger value="model">{t("tabModel")}</TabsTrigger>
+                <TabsTrigger value="physics">{t("tabPhysics")}</TabsTrigger>
+                <TabsTrigger value="results">{t("tabResults")}</TabsTrigger>
+              </TabsList>
 
-            <div className="flex-1 overflow-y-auto cae-scroll pr-1 mt-2">
-              <TabsContent value="model" className="space-y-3 mt-0">
-                <GeometryPanel />
-                <MeshingPanel />
-              </TabsContent>
-              <TabsContent value="physics" className="mt-0">
-                <StudyBuilderPanel />
-              </TabsContent>
-              <TabsContent value="results" className="mt-0">
-                <JobsResultsPanel />
-              </TabsContent>
-            </div>
-          </Tabs>
+              <div className="flex-1 overflow-y-auto cae-scroll pr-1 mt-2">
+                <TabsContent value="model" className="space-y-3 mt-0">
+                  <GeometryPanel />
+                  <MeshingPanel />
+                </TabsContent>
+                <TabsContent value="physics" className="mt-0">
+                  <StudyBuilderPanel />
+                </TabsContent>
+                <TabsContent value="results" className="mt-0">
+                  <JobsResultsPanel />
+                </TabsContent>
+              </div>
+            </Tabs>
+          )}
         </aside>
 
         <main
@@ -157,7 +224,7 @@ export function App() {
           <div className="flex-1 min-h-0">
             <ViewportHost />
           </div>
-          <ConvergenceDrawer />
+          {showConvergence && <ConvergenceDrawer />}
         </main>
       </div>
     </div>

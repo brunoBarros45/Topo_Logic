@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from "react";
 
 import {
   useCancelJobMutation,
+  useGeometriesQuery,
   useJobsQuery,
   useMaterialsQuery,
   useMeshesQuery,
@@ -25,8 +26,15 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { sceneRegistry } from "@/engine/sceneRegistry";
+import { BandSectionCard } from "@/features/wizard/BandSectionCard";
 import { useT } from "@/i18n/useT";
-import { useStudyBuilderStore, type ActiveStudyMode } from "@/stores/studyBuilderStore";
+import { usePostProcessStore } from "@/stores/postProcessStore";
+import {
+  compileSectionBand,
+  inferTorsionAxis,
+  useStudyBuilderStore,
+  type ActiveStudyMode,
+} from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function StudyBuilderPanel() {
@@ -42,6 +50,8 @@ export function StudyBuilderPanel() {
   } = useWorkspaceStore();
 
   const s = useStudyBuilderStore();
+  const pp = usePostProcessStore();
+  const geometriesQuery = useGeometriesQuery(activeProjectId);
   const materialsQuery = useMaterialsQuery(s.unitSystem);
   const meshesQuery = useMeshesQuery(activeProjectId);
   const jobsQuery = useJobsQuery(activeProjectId);
@@ -50,6 +60,8 @@ export function StudyBuilderPanel() {
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
   const cancelMutation = useCancelJobMutation(activeProjectId);
 
+  const activeGeometry =
+    geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
   const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
   const liveStream = useJobStream(
@@ -64,6 +76,7 @@ export function StudyBuilderPanel() {
   const [planeNormX, setPlaneNormX] = useState("1");
   const [planeNormZ, setPlaneNormZ] = useState("0");
   const [forceZ, setForceZ] = useState("-500");
+  const [torqueNm, setTorqueNm] = useState("10");
   const [zoneType, setZoneType] = useState<DesignZoneType>("passive_solid");
 
   const modeId = useId();
@@ -119,9 +132,22 @@ export function StudyBuilderPanel() {
       load_cases: s.loadCases,
       element_type: activeMesh.element_type,
       solver_kind: s.solverKind,
+      section_band: compileSectionBand(
+        s.bandSection,
+        activeGeometry?.diagnostics.bounds ?? null,
+      ),
     };
 
     if (s.studyMode === "static_fem") {
+      pp.setActiveTorsionAxis(
+        inferTorsionAxis(
+          s.loadCases,
+          s.regions,
+          s.patchMetadata,
+          activeGeometry?.diagnostics.bounds ?? null,
+          s.bandSection,
+        ),
+      );
       const job = await femMutation.mutateAsync(baseFem);
       setActiveJobId(job.id);
       announce(`FEM queued: ${job.id}`);
@@ -212,6 +238,8 @@ export function StudyBuilderPanel() {
           </NativeSelect>
         </div>
       </Card>
+
+      <BandSectionCard />
 
       {/* Regions & Flood-Fill */}
       <Card className="space-y-2.5">
@@ -397,6 +425,33 @@ export function StudyBuilderPanel() {
             </div>
           </div>
 
+          <div className="flex items-center gap-1.5">
+            <Input
+              type="number"
+              step="any"
+              value={torqueNm}
+              aria-label="Torque Nm"
+              onChange={(e) => setTorqueNm(e.target.value)}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!resolvedRegionId}
+              onClick={() => {
+                const lcId = s.loadCases[0]?.id ?? "lc-1";
+                const nm = Number(torqueNm) || 10;
+                const val = s.unitSystem === "mm_N_MPa" ? nm * 1000 : nm;
+                s.addLoad(lcId, {
+                  kind: "torque",
+                  region_id: resolvedRegionId,
+                  torque_magnitude: val,
+                });
+              }}
+            >
+              + Torque (N·m)
+            </Button>
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {s.supports.map((sup, i) => (
               <Badge key={`${sup.region_id}-${i}`} variant="success">
@@ -417,7 +472,9 @@ export function StudyBuilderPanel() {
                   <span>
                     {ld.kind === "force"
                       ? `F[${ld.force_vector.join(",")}]`
-                      : `P=${ld.magnitude}`}
+                      : ld.kind === "torque"
+                        ? `T=${ld.torque_magnitude.toFixed(1)}`
+                        : `P=${ld.magnitude}`}
                   </span>
                   <button
                     type="button"
@@ -579,7 +636,7 @@ export function StudyBuilderPanel() {
           className="flex-1"
           disabled={
             !activeMeshId ||
-            s.supports.length === 0 ||
+            (s.supports.length === 0 && !(s.bandSection.enabled && s.bandSection.fixLowerCap)) ||
             s.loadCases.every((lc) => lc.loads.length === 0) ||
             femMutation.isPending ||
             topoptMutation.isPending

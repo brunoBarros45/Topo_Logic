@@ -230,13 +230,21 @@ class RunTopOptUseCase:
                 }
                 if ev.max_von_mises is not None:
                     payload["max_von_mises"] = ev.max_von_mises
+                progress_val = 0.05 + 0.80 * frac
+                iter_msg = f"Iteration {ev.iteration}/{study.max_iterations}"
+                self._job_service.update_progress(
+                    job_id,
+                    progress=progress_val,
+                    message=iter_msg,
+                    publish=False,
+                )
                 self._event_publisher.publish(
                     JobEvent(
                         job_id=job_id,
                         event_type="topopt.iteration",
                         status=JobStatus.OPTIMIZING,
-                        progress=0.05 + 0.80 * frac,
-                        message=f"Iteration {ev.iteration}/{study.max_iterations}",
+                        progress=progress_val,
+                        message=iter_msg,
                         payload=payload,
                     )
                 )

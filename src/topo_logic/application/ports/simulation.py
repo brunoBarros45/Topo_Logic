@@ -41,6 +41,7 @@ class FemSolverPort(Protocol):
         mesh_payload: bytes,
         study: FemStudyConfig,
         cancellation_token: CancellationToken,
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[FemResultSummary, bytes]:
         """Solve all load cases and return summary metadata + packed binary Float32 fields."""
         ...

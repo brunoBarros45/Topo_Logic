@@ -1,0 +1,586 @@
+"""Tests for Phase 4.5 domain selectors, TorqueLoad, scale-invariant sizing, and Gmsh/H8 meshing."""
+
+from __future__ import annotations
+
+import io
+import math
+import time
+
+import numpy as np
+import pytest
+import trimesh
+from scipy import ndimage
+
+from topo_logic.domain import (
+    BoundaryRegion,
+    ElementType,
+    FemStudyConfig,
+    ForceLoad,
+    IsotropicMaterial,
+    LoadCase,
+    MeshQuality,
+    PlaneSelector,
+    SolverKind,
+    SupportBC,
+    SupportType,
+    SurfacePatchSelector,
+    TorqueLoad,
+    UnitSystem,
+    recommend_element_size,
+)
+from topo_logic.infrastructure.execution import ThreadingCancellationToken
+from topo_logic.infrastructure.fem import StaticFemSolver
+from topo_logic.infrastructure.mesh import (
+    GmshCliMesher,
+    TrimeshSurfaceRepairer,
+    VoxelH8Mesher,
+    deserialize_volume_mesh,
+    discover_gmsh_executable,
+)
+
+
+def _export_stl(mesh: trimesh.Trimesh) -> bytes:
+    raw = mesh.export(file_type="stl")
+    return raw if isinstance(raw, bytes) else bytes(raw)
+
+
+def _make_l_bracket_stl(arm: float = 40.0, width: float = 12.0, wall: float = 1.5) -> bytes:
+    leg_a = trimesh.creation.box(extents=(arm, width, wall))
+    leg_a.apply_translation((0.5 * arm, 0.5 * width, 0.5 * wall))
+    leg_b = trimesh.creation.box(extents=(wall, width, arm))
+    leg_b.apply_translation((0.5 * wall, 0.5 * width, 0.5 * arm))
+    combined = trimesh.util.concatenate([leg_a, leg_b])
+    return _export_stl(combined)
+
+
+def test_recommend_element_size_scales_to_micro_and_meter_parts() -> None:
+    repairer = TrimeshSurfaceRepairer()
+
+    small_mm = _export_stl(trimesh.creation.box(extents=(5.0, 2.0, 1.0)))
+    res_small = repairer.diagnose_and_repair(
+        small_mm, unit_system=UnitSystem.MM_N_MPA, auto_repair=True
+    )
+    h_small = recommend_element_size(res_small.diagnostics, ElementType.H8, MeshQuality.MEDIUM)
+    assert 0.1 < h_small < 0.8
+
+    small_m = _export_stl(trimesh.creation.box(extents=(0.05, 0.02, 0.01)))
+    res_m = repairer.diagnose_and_repair(
+        small_m, unit_system=UnitSystem.M_N_PA, auto_repair=True
+    )
+    h_m = recommend_element_size(res_m.diagnostics, ElementType.C3D10, MeshQuality.MEDIUM)
+    assert 0.001 < h_m < 0.01
+
+
+def test_voxel_mesher_thin_part_has_zero_floating_islands() -> None:
+    # Thin cylinder shell / shaft in mm where single-center sampling used to under-sample
+    cyl = trimesh.creation.cylinder(radius=2.0, height=10.0, sections=24)
+    stl_bytes = _export_stl(cyl)
+    mesher = VoxelH8Mesher()
+    summary, payload = mesher.generate_volume_mesh(
+        stl_bytes,
+        geometry_id="geom-small-cyl",
+        element_type=ElementType.H8,
+        target_element_size=0.45,
+    )
+    assert summary.element_count > 100
+    mesh_data = deserialize_volume_mesh(payload)
+    assert mesh_data.voxel_shape is not None
+    assert mesh_data.active_voxel_ijk is not None
+
+    occ = np.zeros(mesh_data.voxel_shape, dtype=bool)
+    ijk = mesh_data.active_voxel_ijk
+    occ[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
+    six_conn = ndimage.generate_binary_structure(3, 1)
+    _, n_comp = ndimage.label(occ, structure=six_conn)
+    assert n_comp == 1
+
+
+def test_surface_patch_selector_projects_onto_h8_and_solves_torque() -> None:
+    box = trimesh.creation.box(extents=(40.0, 16.0, 16.0))
+    box.apply_translation((20.0, 8.0, 8.0))
+    stl_bytes = _export_stl(box)
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        stl_bytes,
+        geometry_id="geom-torque-box",
+        element_type=ElementType.H8,
+        target_element_size=4.0,
+    )
+
+    sample_pts = ((40.0, 4.0, 4.0), (40.0, 12.0, 4.0), (40.0, 12.0, 12.0), (40.0, 4.0, 12.0))
+    sample_norms = ((1.0, 0.0, 0.0),) * 4
+
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    study = FemStudyConfig(
+        geometry_id="geom-torque-box",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="fix-root",
+                name="Root",
+                selector=PlaneSelector(
+                    point=(0.0, 8.0, 8.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+            BoundaryRegion(
+                id="torque-tip",
+                name="Tip",
+                selector=SurfacePatchSelector(
+                    sample_points=sample_pts,
+                    sample_normals=sample_norms,
+                    search_radius=2.5,
+                ),
+            ),
+        ),
+        supports=(SupportBC(region_id="fix-root", support_type=SupportType.FIXED),),
+        load_cases=(
+            LoadCase(
+                id="lc-torsion",
+                name="Pure Torque",
+                loads=(
+                    TorqueLoad(
+                        region_id="torque-tip",
+                        torque_magnitude=10_000.0,  # 10 N*m in mm_N_MPa
+                        axis=(1.0, 0.0, 0.0),
+                    ),
+                ),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.DIRECT,
+    )
+    summary, fields_bytes = StaticFemSolver().run_static_analysis(
+        job_id="job-torque-h8",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    res = summary.load_case_results[0]
+    assert res.equilibrium.is_balanced
+    assert res.displacement_stats.max_value > 0.0
+    assert res.von_mises_stats.max_value > 0.0
+
+    with np.load(io.BytesIO(fields_bytes), allow_pickle=False) as zf:
+        u = zf["lc-torsion__displacement"]
+        # Pure torque around +X must produce zero mean axial elongation along X at tip
+        mesh_data = deserialize_volume_mesh(mesh_payload)
+        tip_nodes = mesh_data.nodes[:, 0] > 39.5
+        assert abs(float(np.mean(u[tip_nodes, 0]))) < 1e-4
+
+
+@pytest.mark.skipif(
+    discover_gmsh_executable() is None,
+    reason="External Gmsh CLI binary not found",
+)
+def test_gmsh_c3d10_shaft_torsion_benchmark_and_surface_patch() -> None:
+    radius = 6.0
+    length = 30.0
+    cyl = trimesh.creation.cylinder(radius=radius, height=length, sections=28)
+    cyl.apply_translation((0.0, 0.0, 0.5 * length))
+    stl_bytes = _export_stl(cyl)
+
+    summary, mesh_payload = GmshCliMesher().generate_volume_mesh(
+        stl_bytes,
+        geometry_id="geom-cyl-gmsh",
+        element_type=ElementType.C3D10,
+        target_element_size=3.0,
+    )
+    assert summary.element_type is ElementType.C3D10
+    assert summary.min_scaled_jacobian > 0.0
+    assert abs(summary.total_volume - float(cyl.volume)) / float(cyl.volume) < 0.03
+
+    material = IsotropicMaterial(
+        name="Aluminum",
+        youngs_modulus=69_000.0,
+        poissons_ratio=0.33,
+        yield_strength=275.0,
+        density=2.7e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    top_pts = tuple(
+        (3.5 * math.cos(a), 3.5 * math.sin(a), length)
+        for a in (0.0, 1.5, 3.0, 4.5)
+    )
+    top_norms = ((0.0, 0.0, 1.0),) * len(top_pts)
+
+    torque_nmm = 5_000.0  # 5 N*m
+    study = FemStudyConfig(
+        geometry_id="geom-cyl-gmsh",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="base-clamp",
+                name="Base",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.2
+                ),
+            ),
+            BoundaryRegion(
+                id="top-torque",
+                name="TopFace",
+                selector=SurfacePatchSelector(
+                    sample_points=top_pts,
+                    sample_normals=top_norms,
+                    search_radius=3.5,
+                ),
+            ),
+        ),
+        supports=(SupportBC(region_id="base-clamp", support_type=SupportType.FIXED),),
+        load_cases=(
+            LoadCase(
+                id="lc-twist",
+                name="Torsion",
+                loads=(
+                    TorqueLoad(
+                        region_id="top-torque",
+                        torque_magnitude=torque_nmm,
+                        axis=(0.0, 0.0, 1.0),
+                    ),
+                ),
+            ),
+            LoadCase(
+                id="lc-bend",
+                name="Side Shear",
+                loads=(ForceLoad(region_id="top-torque", force_vector=(200.0, 0.0, 0.0)),),
+            ),
+        ),
+        element_type=ElementType.C3D10,
+        solver_kind=SolverKind.DIRECT,
+    )
+    fem_summary, fields_bytes = StaticFemSolver().run_static_analysis(
+        job_id="job-gmsh-torsion",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    twist_res = fem_summary.load_case_results[0]
+    assert twist_res.equilibrium.is_balanced
+
+    # Analytical tip displacement magnitude at outer fiber: u_max = r * theta, theta = T*L/(G*J)
+    shear_mod = material.youngs_modulus / (2.0 * (1.0 + material.poissons_ratio))
+    j_polar = 0.5 * math.pi * (radius**4)
+    theta_exact = (torque_nmm * length) / (shear_mod * j_polar)
+    u_tip_exact = radius * theta_exact
+
+    with np.load(io.BytesIO(fields_bytes), allow_pickle=False) as zf:
+        u_twist = zf["lc-twist__displacement_magnitude"]
+        u_max = float(np.max(u_twist))
+    assert abs(u_max - u_tip_exact) / u_tip_exact < 0.15
+
+
+def test_gmsh_c3d10_fast_on_repaired_box() -> None:
+    mesher = GmshCliMesher()
+    if not mesher.is_available():
+        pytest.skip("External Gmsh CLI binary not found")
+
+    box = trimesh.creation.box(extents=(20.0, 10.0, 10.0))
+    repaired = TrimeshSurfaceRepairer().diagnose_and_repair(
+        _export_stl(box),
+        unit_system=UnitSystem.MM_N_MPA,
+        auto_repair=True,
+    )
+    t0 = time.perf_counter()
+    summary, _ = mesher.generate_volume_mesh(
+        repaired.repaired_stl_bytes,
+        geometry_id="geom-repaired-box",
+        element_type=ElementType.C3D10,
+        target_element_size=2.5,
+    )
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 10.0
+    assert summary.element_count > 0
+    assert summary.min_scaled_jacobian > 0.0
+
+
+def test_topopt_preserve_boundary_regions_keeps_bc_elements_solid() -> None:
+    from topo_logic.domain import FilterKind, OptimizerKind, TopOptStudyConfig
+    from topo_logic.infrastructure.topopt import SimpTopologyOptimizer
+
+    box = trimesh.creation.box(extents=(24.0, 8.0, 8.0))
+    box.apply_translation((12.0, 4.0, 4.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-topopt-preserve",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    fem_cfg = FemStudyConfig(
+        geometry_id="geom-topopt-preserve",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="fix-x0",
+                name="Fixed",
+                selector=PlaneSelector(
+                    point=(0.0, 4.0, 4.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+            BoundaryRegion(
+                id="load-x24",
+                name="Loaded",
+                selector=PlaneSelector(
+                    point=(24.0, 4.0, 4.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+        ),
+        supports=(SupportBC(region_id="fix-x0", support_type=SupportType.FIXED),),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Tip Shear",
+                loads=(ForceLoad(region_id="load-x24", force_vector=(0.0, 0.0, -500.0)),),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.DIRECT,
+    )
+    study = TopOptStudyConfig(
+        fem_config=fem_cfg,
+        target_volume_fraction=0.5,
+        filter_kind=FilterKind.HEAVISIDE_PROJECTION,
+        optimizer_kind=OptimizerKind.OC,
+        max_iterations=10,
+        preserve_boundary_regions=True,
+    )
+    _, density_payload = SimpTopologyOptimizer().run_optimization(
+        job_id="job-preserve-bc",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_iteration=lambda _ev: None,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+    fix_elem_mask = np.any(mesh.nodes[mesh.elements, 0] < 0.1, axis=1)
+    load_elem_mask = np.any(mesh.nodes[mesh.elements, 0] > 23.9, axis=1)
+    with np.load(io.BytesIO(density_payload), allow_pickle=False) as zf:
+        densities = np.asarray(zf["densities_phys"], dtype=np.float64)
+    assert np.all(densities[fix_elem_mask] >= 0.99)
+    assert np.all(densities[load_elem_mask] >= 0.99)
+
+
+def test_static_fem_solver_emits_monotonic_progress_callbacks() -> None:
+    box = trimesh.creation.box(extents=(12.0, 4.0, 4.0))
+    box.apply_translation((6.0, 2.0, 2.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-progress",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Aluminum",
+        youngs_modulus=69_000.0,
+        poissons_ratio=0.33,
+        yield_strength=275.0,
+        density=2.7e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    study = FemStudyConfig(
+        geometry_id="geom-progress",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="r-fix",
+                name="Fix",
+                selector=PlaneSelector(
+                    point=(0.0, 2.0, 2.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+            BoundaryRegion(
+                id="r-load",
+                name="Load",
+                selector=PlaneSelector(
+                    point=(12.0, 2.0, 2.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+        ),
+        supports=(SupportBC(region_id="r-fix", support_type=SupportType.FIXED),),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Pull",
+                loads=(ForceLoad(region_id="r-load", force_vector=(100.0, 0.0, 0.0)),),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+    )
+    updates: list[tuple[float, str]] = []
+    StaticFemSolver().run_static_analysis(
+        job_id="job-progress",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_progress=lambda p, m: updates.append((p, m)),
+    )
+    assert [p for p, _ in updates] == [0.25, 0.40, 0.60, 0.82]
+
+
+def test_fem_section_band_clamps_lower_and_stiffens_upper_cap() -> None:
+    from topo_logic.domain import BandAxis, SectionBandConfig
+
+    cyl = trimesh.creation.cylinder(radius=6.0, height=30.0, sections=20)
+    cyl.apply_translation((0.0, 0.0, 15.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cyl),
+        geometry_id="geom-band-fem",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    band = SectionBandConfig(
+        axis=BandAxis.Z,
+        plane1_coord=10.0,
+        plane2_coord=20.0,
+        fix_lower_cap=True,
+        rigid_upper_cap=True,
+        protect_outside_in_topopt=True,
+        rigid_stiffness_factor=500.0,
+    )
+    study = FemStudyConfig(
+        geometry_id="geom-band-fem",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="top-cap",
+                name="Top",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 30.0), normal=(0.0, 0.0, 1.0), tolerance=0.3
+                ),
+            ),
+        ),
+        supports=(),
+        load_cases=(
+            LoadCase(
+                id="lc-twist",
+                name="Torque",
+                loads=(
+                    TorqueLoad(
+                        region_id="top-cap",
+                        torque_magnitude=15_000.0,
+                        axis=(0.0, 0.0, 1.0),
+                    ),
+                ),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+        section_band=band,
+    )
+    summary, fields_bytes = StaticFemSolver().run_static_analysis(
+        job_id="job-band-fem",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    assert summary.load_case_results[0].equilibrium.is_balanced
+    mesh = deserialize_volume_mesh(mesh_payload)
+    with np.load(io.BytesIO(fields_bytes), allow_pickle=False) as zf:
+        u = zf["lc-twist__displacement_magnitude"]
+    lower_nodes = mesh.nodes[:, 2] <= 10.001
+    mid_nodes = (mesh.nodes[:, 2] > 12.0) & (mesh.nodes[:, 2] < 18.0)
+    upper_nodes = mesh.nodes[:, 2] >= 22.0
+    assert np.max(u[lower_nodes]) < 1e-8
+    assert np.max(u[upper_nodes]) > np.mean(u[mid_nodes]) > 0.0
+
+
+def test_topopt_section_band_protects_outside_caps_as_solid() -> None:
+    from topo_logic.domain import (
+        BandAxis,
+        FilterKind,
+        OptimizerKind,
+        SectionBandConfig,
+        TopOptStudyConfig,
+    )
+    from topo_logic.infrastructure.topopt import SimpTopologyOptimizer
+
+    box = trimesh.creation.box(extents=(24.0, 8.0, 8.0))
+    box.apply_translation((12.0, 4.0, 4.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-band-topopt",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    band = SectionBandConfig(
+        axis=BandAxis.X,
+        plane1_coord=6.0,
+        plane2_coord=18.0,
+        fix_lower_cap=True,
+        rigid_upper_cap=True,
+        protect_outside_in_topopt=True,
+    )
+    fem_cfg = FemStudyConfig(
+        geometry_id="geom-band-topopt",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="tip",
+                name="Tip",
+                selector=PlaneSelector(
+                    point=(24.0, 4.0, 4.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+        ),
+        supports=(),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Shear",
+                loads=(ForceLoad(region_id="tip", force_vector=(0.0, 0.0, -500.0)),),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+        section_band=band,
+    )
+    study = TopOptStudyConfig(
+        fem_config=fem_cfg,
+        target_volume_fraction=0.45,
+        filter_kind=FilterKind.HEAVISIDE_PROJECTION,
+        optimizer_kind=OptimizerKind.OC,
+        max_iterations=8,
+    )
+    _, density_payload = SimpTopologyOptimizer().run_optimization(
+        job_id="job-band-topopt",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_iteration=lambda _ev: None,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+    centers_x = mesh.nodes[mesh.elements, 0].mean(axis=1)
+    outside = (centers_x <= 6.0) | (centers_x >= 18.0)
+    with np.load(io.BytesIO(density_payload), allow_pickle=False) as zf:
+        densities = np.asarray(zf["densities_phys"], dtype=np.float64)
+    assert np.all(densities[outside] >= 0.99)
+    assert float(np.mean(densities[~outside])) < 0.70

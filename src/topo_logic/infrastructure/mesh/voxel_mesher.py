@@ -8,6 +8,7 @@ import uuid
 import numpy as np
 import trimesh
 from numpy.typing import NDArray
+from scipy import ndimage
 
 from topo_logic.domain.exceptions import (
     DomainValidationError,
@@ -161,6 +162,52 @@ class VoxelH8Mesher:
         if abs(float(surface.volume) - bbox_volume) <= 1e-4 * bbox_volume:
             return np.ones((nx, ny, nz), dtype=bool)
 
+        triangles = np.asarray(surface.triangles, dtype=np.float64)
+        total_cells = nx * ny * nz
+
+        if total_cells <= 65_000:
+            sub_occ = VoxelH8Mesher._voxelize_parity_grid(
+                triangles=triangles,
+                min_corner=min_corner,
+                nx=2 * nx,
+                ny=2 * ny,
+                nz=2 * nz,
+                hx=0.5 * hx,
+                hy=0.5 * hy,
+                hz=0.5 * hz,
+            )
+            sub_counts = sub_occ.reshape(nx, 2, ny, 2, nz, 2).sum(axis=(1, 3, 5))
+            occupied = np.asarray(sub_counts >= 2, dtype=bool)
+            if not np.any(occupied):
+                occupied = np.asarray(sub_counts >= 1, dtype=bool)
+        else:
+            occupied = VoxelH8Mesher._voxelize_parity_grid(
+                triangles=triangles,
+                min_corner=min_corner,
+                nx=nx,
+                ny=ny,
+                nz=nz,
+                hx=hx,
+                hy=hy,
+                hz=hz,
+            )
+
+        if np.any(occupied):
+            occupied = VoxelH8Mesher._retain_primary_component(surface, occupied)
+        return occupied
+
+    @staticmethod
+    def _voxelize_parity_grid(
+        *,
+        triangles: NDArray[np.float64],
+        min_corner: NDArray[np.float64],
+        nx: int,
+        ny: int,
+        nz: int,
+        hx: float,
+        hy: float,
+        hz: float,
+    ) -> NDArray[np.bool_]:
         cx = min_corner[0] + (np.arange(nx, dtype=np.float64) + 0.5) * hx
         cy = min_corner[1] + (np.arange(ny, dtype=np.float64) + 0.5) * hy
         cz = min_corner[2] + (np.arange(nz, dtype=np.float64) + 0.5) * hz
@@ -170,7 +217,6 @@ class VoxelH8Mesher:
         ray_y = cy + 2.7183e-6 * hy
 
         parity_diff = np.zeros((nx, ny, nz + 1), dtype=np.int32)
-        triangles = np.asarray(surface.triangles, dtype=np.float64)
 
         for tri in triangles:
             x0, y0, z0 = float(tri[0, 0]), float(tri[0, 1]), float(tri[0, 2])
@@ -210,6 +256,21 @@ class VoxelH8Mesher:
 
         crossings_below = np.cumsum(parity_diff[:, :, :-1], axis=2)
         return np.asarray((crossings_below % 2) == 1, dtype=bool)
+
+    @staticmethod
+    def _retain_primary_component(
+        surface: trimesh.Trimesh,
+        occupied: NDArray[np.bool_],
+    ) -> NDArray[np.bool_]:
+        six_conn = ndimage.generate_binary_structure(3, 1)
+        labeled, num_features = ndimage.label(occupied, structure=six_conn)
+        if num_features <= 1:
+            return occupied
+        if len(surface.split(only_watertight=False)) > 1:
+            return occupied
+        counts = np.bincount(labeled.ravel())
+        largest_label = int(np.argmax(counts[1:]) + 1)
+        return np.asarray(labeled == largest_label, dtype=bool)
 
     @staticmethod
     def _build_hex_mesh(
