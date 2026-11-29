@@ -1,4 +1,4 @@
-import { CheckCircle2, Eye } from "lucide-react";
+import { CheckCircle2, Eye, RotateCcw } from "lucide-react";
 
 import {
   useFemSummaryQuery,
@@ -9,16 +9,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { useT } from "@/i18n/useT";
+import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function JobsResultsPanel() {
   const t = useT();
   const { activeProjectId, activeJobId, setActiveJobId, setViewportMode } =
     useWorkspaceStore();
+  const setProbeReading = usePostProcessStore((s) => s.setProbeReading);
 
   const jobsQuery = useJobsQuery(activeProjectId);
-  const jobs = jobsQuery.data ?? [];
-  const activeJob = jobs.find((j) => j.id === activeJobId) ?? null;
+  const activeJob = (jobsQuery.data ?? []).find((j) => j.id === activeJobId) ?? null;
 
   const isCompleted = activeJob?.status === "completed";
   const femQuery = useFemSummaryQuery(
@@ -30,63 +31,58 @@ export function JobsResultsPanel() {
     Boolean(isCompleted && activeJob?.study_type === "topology_optimization"),
   );
 
+  const badgeVar =
+    activeJob?.status === "completed"
+      ? "success"
+      : activeJob?.status === "failed"
+        ? "destructive"
+        : activeJob?.status === "cancelled"
+          ? "warning"
+          : "info";
+
   return (
     <div className="space-y-3">
       <Card className="space-y-2">
         <CardTitle>{t("tabResults")}</CardTitle>
-        {jobs.length === 0 ? (
-          <p className="text-[11px] text-[var(--text-muted)]">No simulation jobs yet.</p>
+        {!activeJob ? (
+          <p className="text-[11px] text-[var(--text-muted)]">{t("noActiveResults")}</p>
         ) : (
-          <ul className="space-y-1.5 max-h-56 overflow-y-auto cae-scroll">
-            {jobs.map((job) => {
-              const selected = job.id === activeJobId;
-              const badgeVar =
-                job.status === "completed"
-                  ? "success"
-                  : job.status === "failed"
-                    ? "destructive"
-                    : job.status === "cancelled"
-                      ? "warning"
-                      : "info";
-              return (
-                <li
-                  key={job.id}
-                  className={`rounded border p-2 text-[11px] space-y-1 ${
-                    selected
-                      ? "border-[var(--accent-primary)] bg-sky-500/10"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-app)]"
-                  }`}
+          <div className="rounded border border-[var(--accent-primary)] bg-sky-500/10 p-2 text-[11px] space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono-tech font-medium truncate">
+                {activeJob.study_type === "static_fem" ? "FEM" : "TopOpt"} ·{" "}
+                {activeJob.id.slice(0, 8)}
+              </span>
+              <Badge variant={badgeVar}>{activeJob.status}</Badge>
+            </div>
+            {activeJob.message && (
+              <p className="text-[var(--text-muted)] truncate">{activeJob.message}</p>
+            )}
+            <div className="flex items-center justify-end gap-1.5">
+              {isCompleted && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setViewportMode("results")}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveJobId(job.id)}
-                      className="font-mono-tech font-medium truncate text-left cursor-pointer hover:underline"
-                    >
-                      {job.study_type === "static_fem" ? "FEM" : "TopOpt"} · {job.id.slice(0, 8)}
-                    </button>
-                    <Badge variant={badgeVar}>{job.status}</Badge>
-                  </div>
-                  <div className="flex items-center justify-between text-[var(--text-muted)]">
-                    <span className="truncate">{job.message}</span>
-                    {job.status === "completed" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setActiveJobId(job.id);
-                          setViewportMode("results");
-                        }}
-                      >
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        <span>View</span>
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  <Eye className="h-3 w-3" aria-hidden="true" />
+                  <span>Ver 3D</span>
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setActiveJobId(null);
+                  setProbeReading(null);
+                  setViewportMode("setup");
+                }}
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>{t("resetShortBtn")}</span>
+              </Button>
+            </div>
+          </div>
         )}
       </Card>
 

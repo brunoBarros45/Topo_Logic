@@ -193,6 +193,18 @@ export interface StressConstraintSchema {
   use_adaptive_scaling: boolean;
 }
 
+export type BandAxis = "X" | "Y" | "Z";
+
+export interface SectionBandSchema {
+  axis: BandAxis;
+  plane1_coord: number;
+  plane2_coord: number;
+  fix_lower_cap?: boolean;
+  rigid_upper_cap?: boolean;
+  protect_outside_in_topopt?: boolean;
+  rigid_stiffness_factor?: number;
+}
+
 export type MaterialInputSchema =
   | {
       preset_id: string;
@@ -215,6 +227,7 @@ export interface FemStudyCreateRequest {
   load_cases: LoadCaseSchema[];
   element_type: ElementType;
   solver_kind: SolverKind;
+  section_band?: SectionBandSchema | null;
 }
 
 export interface TopOptStudyCreateRequest {
@@ -227,6 +240,7 @@ export interface TopOptStudyCreateRequest {
   load_cases: LoadCaseSchema[];
   element_type: ElementType;
   solver_kind: SolverKind;
+  section_band?: SectionBandSchema | null;
   target_volume_fraction: number;
   penalty: number;
   e_min_ratio: number;

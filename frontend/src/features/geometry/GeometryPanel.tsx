@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, FileUp, ShieldAlert } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { useId, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { useGeometriesQuery, useUploadGeometryMutation } from "@/api/queries";
 import type { AxisConvention, UnitSystem } from "@/api/types";
@@ -10,12 +10,13 @@ import { Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/useT";
+import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function GeometryPanel() {
   const t = useT();
-  const { activeProjectId, activeGeometryId, setActiveGeometryId, announce } =
+  const { activeProjectId, activeGeometryId, setActiveGeometryId, setViewportMode, announce } =
     useWorkspaceStore();
   const setStudyUnitSystem = useStudyBuilderStore((s) => s.setUnitSystem);
 
@@ -39,12 +40,6 @@ export function GeometryPanel() {
   );
   const activeGeometry = geometries.find((g) => g.id === activeGeometryId) ?? null;
 
-  useEffect(() => {
-    if (!activeGeometryId && geometries.length > 0) {
-      setActiveGeometryId(geometries[0].id);
-    }
-  }, [activeGeometryId, geometries, setActiveGeometryId]);
-
   const handleFile = async (file: File | undefined | null) => {
     if (!file || !activeProjectId) return;
     const uploaded = await uploadMutation.mutateAsync({
@@ -53,8 +48,14 @@ export function GeometryPanel() {
       axisConvention,
       autoRepair,
     });
+    useStudyBuilderStore.getState().resetStudy();
+    const pp = usePostProcessStore.getState();
+    pp.setProbeReading(null);
+    pp.setActiveLoadCaseId(null);
+    pp.setActiveTorsionAxis(null);
     setActiveGeometryId(uploaded.id);
     setStudyUnitSystem(uploaded.unit_system);
+    setViewportMode("setup");
     announce(`${t("uploadTitle")}: ${uploaded.filename}`);
   };
 
@@ -156,6 +157,7 @@ export function GeometryPanel() {
             value={activeGeometryId ?? ""}
             onChange={(e) => setActiveGeometryId(e.target.value || null)}
           >
+            <option value="">— Seleccionar pieza —</option>
             {geometries.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.filename} ({g.format.toUpperCase()} · {g.unit_system})

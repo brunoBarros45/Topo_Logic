@@ -23,6 +23,7 @@ from topo_logic.domain.boundary import (
 )
 from topo_logic.domain.exceptions import DomainValidationError, UnderconstrainedModelError
 from topo_logic.domain.geometry import ElementType
+from topo_logic.domain.study import SectionBandConfig
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
 
 
@@ -176,6 +177,8 @@ def extract_dirichlet_dofs(
     mesh: VolumeMeshData,
     resolved_regions: dict[str, ResolvedRegion],
     supports: tuple[SupportBC, ...],
+    *,
+    allow_underconstrained: bool = False,
 ) -> tuple[NDArray[np.int32], NDArray[np.float64]]:
     """Map SupportBC definitions into unique restrained DOF indices and prescribed values."""
     dof_values: dict[int, float] = {}
@@ -192,7 +195,7 @@ def extract_dirichlet_dofs(
             for dof in dofs:
                 dof_values[int(dof)] = val
 
-    if len(dof_values) < 6 or not all(restrained_axes):
+    if not allow_underconstrained and (len(dof_values) < 6 or not all(restrained_axes)):
         raise UnderconstrainedModelError(
             "Model is underconstrained: at least 6 total DOFs across all 3 translational axes "
             "must be restrained to eliminate 3D rigid-body modes.",
@@ -204,6 +207,46 @@ def extract_dirichlet_dofs(
 
     sorted_dofs = np.array(sorted(dof_values.keys()), dtype=np.int32)
     prescribed = np.array([dof_values[int(d)] for d in sorted_dofs], dtype=np.float64)
+    return sorted_dofs, prescribed
+
+
+def resolve_section_band_dirichlet(
+    mesh: VolumeMeshData,
+    band: SectionBandConfig | None,
+    fixed_dofs: NDArray[np.int32],
+    prescribed_vals: NDArray[np.float64],
+) -> tuple[NDArray[np.int32], NDArray[np.float64]]:
+    """Augment fixed DOFs with lower-cap clamping when SectionBandConfig.fix_lower_cap is set."""
+    if band is None or not band.fix_lower_cap:
+        return fixed_dofs, prescribed_vals
+
+    ax = {"X": 0, "Y": 1, "Z": 2}[band.axis.value]
+    bbox_span = float(np.ptp(mesh.nodes[:, ax]))
+    tol = max(1e-6, 1e-4 * bbox_span)
+    lower_nodes = np.flatnonzero(mesh.nodes[:, ax] <= band.plane1_coord + tol).astype(np.int32)
+    if len(lower_nodes) == 0:
+        raise DomainValidationError(
+            "SectionBand lower cap matched zero volume mesh nodes.",
+            details={"axis": band.axis.value, "plane1_coord": band.plane1_coord},
+        )
+
+    lower_dofs = (
+        3 * lower_nodes[:, None] + np.arange(3, dtype=np.int32)[None, :]
+    ).ravel().astype(np.int32)
+    dof_map: dict[int, float] = {
+        int(d): float(v) for d, v in zip(fixed_dofs.tolist(), prescribed_vals.tolist(), strict=True)
+    }
+    for d in lower_dofs.tolist():
+        dof_map.setdefault(int(d), 0.0)
+
+    if len(dof_map) < 6:
+        raise UnderconstrainedModelError(
+            "Model is underconstrained even after SectionBand lower-cap clamping.",
+            details={"restrained_dof_count": len(dof_map)},
+        )
+
+    sorted_dofs = np.array(sorted(dof_map.keys()), dtype=np.int32)
+    prescribed = np.array([dof_map[int(d)] for d in sorted_dofs], dtype=np.float64)
     return sorted_dofs, prescribed
 
 

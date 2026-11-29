@@ -5,7 +5,6 @@ import {
   useCreateProjectMutation,
   useHealthQuery,
   useJobsQuery,
-  useProjectsQuery,
 } from "@/api/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,35 +42,28 @@ export function App() {
   } = useWorkspaceStore();
 
   const healthQuery = useHealthQuery();
-  const projectsQuery = useProjectsQuery();
   const createProject = useCreateProjectMutation();
   const jobsQuery = useJobsQuery(activeProjectId);
 
   const autoProjectAttemptedRef = useRef(false);
   useEffect(() => {
-    const projects = projectsQuery.data;
-    if (!projects) return;
-    if (!activeProjectId && projects.length > 0) {
-      setActiveProjectId(projects[0].id);
-      return;
-    }
     if (
-      projects.length === 0 &&
+      !activeProjectId &&
       !autoProjectAttemptedRef.current &&
       !createProject.isPending
     ) {
       autoProjectAttemptedRef.current = true;
       void createProject
         .mutateAsync({
-          name: "Mi Proyecto",
-          description: "Espacio de trabajo automático",
+          name: "Sesión actual",
+          description: "Espacio de trabajo limpio de sesión",
         })
         .then((created) => setActiveProjectId(created.id))
         .catch(() => {
           autoProjectAttemptedRef.current = false;
         });
     }
-  }, [projectsQuery.data, activeProjectId, createProject, setActiveProjectId]);
+  }, [activeProjectId, createProject, setActiveProjectId]);
 
   useEffect(() => {
     document.documentElement.lang = locale;

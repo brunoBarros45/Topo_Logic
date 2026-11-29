@@ -58,12 +58,6 @@ export function MeshingPanel() {
   );
   const activeMesh = meshes.find((m) => m.id === activeMeshId) ?? null;
 
-  useEffect(() => {
-    if (!activeMeshId && meshes.length > 0) {
-      setActiveMeshId(meshes[0].id);
-    }
-  }, [activeMeshId, meshes, setActiveMeshId]);
-
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeGeometryId) return;
@@ -166,6 +160,7 @@ export function MeshingPanel() {
             value={activeMeshId ?? ""}
             onChange={(e) => setActiveMeshId(e.target.value || null)}
           >
+            <option value="">— Seleccionar malla —</option>
             {meshes.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.element_type} · {m.element_count} elems · {m.node_count} nodes

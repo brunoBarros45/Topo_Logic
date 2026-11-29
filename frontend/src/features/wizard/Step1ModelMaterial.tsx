@@ -1,5 +1,5 @@
 import { AlertTriangle, Box, CheckCircle2, FileUp, ShieldAlert } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { useId, useMemo, useRef, useState, type DragEvent } from "react";
 
 import {
   useGenerateMeshMutation,
@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/useT";
+import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
@@ -75,18 +76,6 @@ export function Step1ModelMaterial() {
   );
   const activeMesh = meshes.find((m) => m.id === activeMeshId) ?? null;
 
-  useEffect(() => {
-    if (!activeGeometryId && geometries.length > 0) {
-      setActiveGeometryId(geometries[0].id);
-    }
-  }, [activeGeometryId, geometries, setActiveGeometryId]);
-
-  useEffect(() => {
-    if (!activeMeshId && meshes.length > 0) {
-      setActiveMeshId(meshes[0].id);
-    }
-  }, [activeMeshId, meshes, setActiveMeshId]);
-
   const runAutoMesh = async (
     geometryId: string,
     quality: MeshQuality,
@@ -122,6 +111,10 @@ export function Step1ModelMaterial() {
       autoRepair: true,
     });
     resetStudy();
+    const pp = usePostProcessStore.getState();
+    pp.setProbeReading(null);
+    pp.setActiveLoadCaseId(null);
+    pp.setActiveTorsionAxis(null);
     setActiveGeometryId(uploaded.id);
     setViewportMode("setup");
     announce(`${t("uploadTitle")}: ${uploaded.filename}`);

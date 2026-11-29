@@ -16,8 +16,6 @@ import { useJobsQuery, useTopOptHistoryQuery } from "@/api/queries";
 import type { TopOptIterationPoint } from "@/api/types";
 import { useJobStream } from "@/api/useJobStream";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SimulationCompare } from "@/features/analytics/SimulationCompare";
 import { useT } from "@/i18n/useT";
 import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
@@ -100,19 +98,12 @@ export function ConvergenceDrawer({ overridePoints }: ConvergenceDrawerProps) {
 
       {drawerOpen && (
         <div className="p-2.5 h-56 overflow-y-auto cae-scroll">
-          <Tabs defaultValue="convergence">
-            <TabsList>
-              <TabsTrigger value="convergence">TopOpt Convergence</TabsTrigger>
-              <TabsTrigger value="compare">{t("compareTab")}</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="convergence" className="mt-2">
-              {points.length === 0 ? (
-                <div className="flex h-36 items-center justify-center text-xs text-[var(--text-muted)]">
-                  Submit or select a TopOpt simulation to inspect compliance, strain energy, and mass evolution.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 h-36">
+          {points.length === 0 ? (
+            <div className="flex h-36 items-center justify-center text-xs text-[var(--text-muted)]">
+              Submit or select a TopOpt simulation to inspect compliance, strain energy, and mass evolution.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 h-44">
                   {/* Chart 1: Compliance & Strain Energy */}
                   <div className="min-w-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5">
                     <div className="text-[10px] font-medium text-[var(--text-muted)] mb-0.5">
@@ -238,13 +229,7 @@ export function ConvergenceDrawer({ overridePoints }: ConvergenceDrawerProps) {
                     </ResponsiveContainer>
                   </div>
                 </div>
-              )}
-            </TabsContent>
-
-            <TabsContent value="compare" className="mt-2">
-              <SimulationCompare />
-            </TabsContent>
-          </Tabs>
+          )}
         </div>
       )}
     </section>

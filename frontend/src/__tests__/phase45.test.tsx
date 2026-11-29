@@ -19,9 +19,10 @@ import {
   toSolverTorque,
 } from "@/engine/unitConversions";
 import { computeAutoDeformFactor } from "@/features/viewport/VtkResultsViewport";
+import { applyDisplacementWarp } from "@/engine/rotationalWarp";
 import { applyCadCreaseNormals, sceneRegistry } from "@/engine/sceneRegistry";
 import { usePostProcessStore } from "@/stores/postProcessStore";
-import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
+import { compileSectionBand, useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 function wrapWithQuery(children: ReactNode) {
@@ -145,6 +146,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     render(wrapWithQuery(<App />));
     expect(screen.getByTestId("wizard-step-1")).toBeInTheDocument();
     expect(screen.getByTestId("wizard-step-4")).toBeInTheDocument();
+    expect(screen.getByTestId("empty-viewport-hint")).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByTestId("ui-mode-advanced-btn"));
@@ -154,6 +156,25 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(screen.getByTestId("wizard-step-2")).toBeInTheDocument();
 
     vi.unstubAllGlobals();
+  });
+
+  it("starts with empty selection, omits compareJobId, and clears activeJobId when geometry changes", () => {
+    const initial = useWorkspaceStore.getState();
+    expect(initial.activeGeometryId).toBeNull();
+    expect(initial.activeMeshId).toBeNull();
+    expect(initial.activeJobId).toBeNull();
+    expect("compareJobId" in initial).toBe(false);
+
+    initial.setActiveGeometryId("geom-1");
+    initial.setActiveMeshId("mesh-1");
+    initial.setActiveJobId("job-1");
+    expect(useWorkspaceStore.getState().activeJobId).toBe("job-1");
+
+    useWorkspaceStore.getState().setActiveGeometryId("geom-2");
+    const afterChange = useWorkspaceStore.getState();
+    expect(afterChange.activeGeometryId).toBe("geom-2");
+    expect(afterChange.activeMeshId).toBeNull();
+    expect(afterChange.activeJobId).toBeNull();
   });
 
   it("defaults to real 1x deformation, reconstructed GLB TopOpt view, and splits sharp CAD crease normals", () => {
@@ -168,5 +189,48 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(res.vertexCount).toBe(36);
     expect(res.geometry.getAttribute("normal")).toBeDefined();
     sceneRegistry.deleteResource("test-crease-box");
+  });
+
+  it("applies Rodrigues rotational warp without radial cone expansion under large twist angles", () => {
+    const r = 10;
+    const base = new Float32Array([r, 0, 15, 0, 0, 15]);
+    // Tangential displacements corresponding to theta = 60 deg and 90 deg
+    const theta60 = Math.PI / 3;
+    const disp60 = new Float32Array([0, r * theta60, 0.2, 0, 0, 0.2]);
+    const out = new Float32Array(6);
+
+    applyDisplacementWarp(base, disp60, out, 1, {
+      origin: [0, 0, 0],
+      axis: [0, 0, 1],
+    });
+    const newRadius = Math.hypot(out[0], out[1]);
+    expect(newRadius).toBeCloseTo(r, 4);
+    expect(out[0]).toBeCloseTo(r * Math.cos(theta60), 4);
+    expect(out[1]).toBeCloseTo(r * Math.sin(theta60), 4);
+    expect(out[2]).toBeCloseTo(15.2, 4);
+    // Axis center point stays centered axially without NaN
+    expect(out[5]).toBeCloseTo(15.2, 4);
+  });
+
+  it("enforces plane1 <= plane2 - 0.05 gap and compiles physical SectionBand coordinates", () => {
+    const store = useStudyBuilderStore.getState();
+    store.setBandSection({ enabled: true, axis: "Z", plane1Ratio: 0.9, plane2Ratio: 0.4 });
+    const band = useStudyBuilderStore.getState().bandSection;
+    expect(band.plane2Ratio - band.plane1Ratio).toBeGreaterThanOrEqual(0.049);
+
+    store.setBandSection({ enabled: true, axis: "Z", plane1Ratio: 0.25, plane2Ratio: 0.75 });
+    const compiled = compileSectionBand(useStudyBuilderStore.getState().bandSection, {
+      min_corner: [-5, -5, 0],
+      max_corner: [5, 5, 40],
+    });
+    expect(compiled).toEqual({
+      axis: "Z",
+      plane1_coord: 10,
+      plane2_coord: 30,
+      fix_lower_cap: true,
+      rigid_upper_cap: true,
+      protect_outside_in_topopt: true,
+      rigid_stiffness_factor: 500,
+    });
   });
 });
