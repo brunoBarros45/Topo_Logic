@@ -17,7 +17,12 @@ from topo_logic.domain.exceptions import (
     NonWatertightMeshError,
     ResourceNotFoundError,
 )
-from topo_logic.domain.geometry import ElementType, VolumeMeshSummary
+from topo_logic.domain.geometry import (
+    ElementType,
+    MeshQuality,
+    VolumeMeshSummary,
+    recommend_element_size,
+)
 
 
 class GenerateMeshUseCase:
@@ -48,7 +53,8 @@ class GenerateMeshUseCase:
         project_id: str,
         geometry_id: str,
         element_type: ElementType = ElementType.H8,
-        target_element_size: float,
+        target_element_size: float | None = None,
+        quality: MeshQuality | None = None,
     ) -> VolumeMeshSummary:
         """Generate a volumetric mesh from a stored watertight STL geometry."""
         if self._project_repo.get(project_id) is None:
@@ -74,11 +80,19 @@ class GenerateMeshUseCase:
                 },
             )
 
-        if not math.isfinite(target_element_size) or target_element_size <= 0.0:
-            raise DomainValidationError(
-                "target_element_size must be a finite positive number.",
-                details={"target_element_size": target_element_size},
+        if target_element_size is None:
+            resolved_size = recommend_element_size(
+                geometry.diagnostics,
+                element_type,
+                quality or MeshQuality.MEDIUM,
             )
+        else:
+            if not math.isfinite(target_element_size) or target_element_size <= 0.0:
+                raise DomainValidationError(
+                    "target_element_size must be a finite positive number.",
+                    details={"target_element_size": target_element_size},
+                )
+            resolved_size = target_element_size
 
         source_key = (
             geometry.repaired_artifact_key
@@ -92,7 +106,7 @@ class GenerateMeshUseCase:
             project_id=project_id,
             geometry_id=geometry_id,
             element_type=element_type,
-            target_element_size=target_element_size,
+            target_element_size=resolved_size,
         )
 
         artifact_key = f"projects/{project_id}/meshes/{raw_summary.id}/mesh.npz"

@@ -20,3 +20,5 @@ class HealthResponse(BaseModel):
     version: str
     execution_mode: str
     supported_formats: list[str]
+    gmsh_available: bool = False
+    supported_elements: list[str] = Field(default_factory=lambda: ["H8"])
