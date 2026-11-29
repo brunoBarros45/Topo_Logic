@@ -4,12 +4,28 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 
 from topo_logic.domain.exceptions import DomainValidationError
 from topo_logic.domain.units import UnitSystem
 
 _MPA_TO_PA = 1e6
 _TONNE_PER_MM3_TO_KG_PER_M3 = 1e12
+
+
+class InfillPattern(StrEnum):
+    """3D-printing internal infill topology for cellular homogenization."""
+
+    GYROID = "gyroid"
+    GRID = "grid"
+    HONEYCOMB = "honeycomb"
+
+
+INFILL_EXPONENTS: dict[InfillPattern, tuple[float, float]] = {
+    InfillPattern.GYROID: (1.50, 1.35),
+    InfillPattern.GRID: (1.65, 1.45),
+    InfillPattern.HONEYCOMB: (1.40, 1.25),
+}
 
 
 @dataclass(frozen=True)
@@ -66,6 +82,35 @@ class IsotropicMaterial:
             yield_strength=self.yield_strength * stress_factor,
             density=self.density * density_factor,
             unit_system=target,
+        )
+
+    def with_infill(
+        self,
+        relative_density: float,
+        pattern: InfillPattern = InfillPattern.GYROID,
+    ) -> IsotropicMaterial:
+        """Apply Gibson-Ashby cellular scaling for partial infill relative density (0.05..1.0)."""
+        if (
+            not math.isfinite(relative_density)
+            or relative_density < 0.05
+            or relative_density > 1.0
+        ):
+            raise DomainValidationError(
+                "relative_density must be within [0.05, 1.0].",
+                details={"relative_density": relative_density},
+            )
+        if relative_density >= 0.9999:
+            return self
+
+        n_e, n_sigma = INFILL_EXPONENTS[pattern]
+        pct_label = round(relative_density * 100)
+        return IsotropicMaterial(
+            name=f"{self.name} ({pct_label}% {pattern.value})",
+            youngs_modulus=self.youngs_modulus * (relative_density**n_e),
+            poissons_ratio=self.poissons_ratio,
+            yield_strength=self.yield_strength * (relative_density**n_sigma),
+            density=self.density * relative_density,
+            unit_system=self.unit_system,
         )
 
 

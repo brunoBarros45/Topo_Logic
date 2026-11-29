@@ -1,4 +1,4 @@
-import { Columns2, Eye, Layers, Link2, RotateCcw } from "lucide-react";
+import { Columns2, Eye, Layers, Link2, RotateCcw, Ruler, X } from "lucide-react";
 import { useEffect } from "react";
 
 import { apiClient } from "@/api/apiClient";
@@ -30,6 +30,7 @@ import {
   type ScalarFieldName,
   type TopOptViewMode,
 } from "@/stores/postProcessStore";
+import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import {
   useWorkspaceStore,
   type ViewportMode,
@@ -140,6 +141,31 @@ export function ViewportHost() {
   const legendMax = pp.autoRange ? activeRange[1] : pp.manualMax;
 
   const axisConvention = activeGeometry?.axis_convention ?? "Z_up";
+  const lengthUnit = activeGeometry?.unit_system === "m_N_Pa" ? "m" : "mm";
+
+  const pA = pp.measurePoints[0] ?? null;
+  const pB = pp.measurePoints[1] ?? null;
+  const measureReadout = (() => {
+    if (!pA || !pB) return null;
+    const dx0 = pB.basePos[0] - pA.basePos[0];
+    const dy0 = pB.basePos[1] - pA.basePos[1];
+    const dz0 = pB.basePos[2] - pA.basePos[2];
+    const d0 = Math.hypot(dx0, dy0, dz0);
+    if (pA.disp && pB.disp) {
+      const dx1 = dx0 + (pB.disp[0] - pA.disp[0]);
+      const dy1 = dy0 + (pB.disp[1] - pA.disp[1]);
+      const dz1 = dz0 + (pB.disp[2] - pA.disp[2]);
+      const d1 = Math.hypot(dx1, dy1, dz1);
+      const deltaD = d1 - d0;
+      const relU = Math.hypot(
+        pB.disp[0] - pA.disp[0],
+        pB.disp[1] - pA.disp[1],
+        pB.disp[2] - pA.disp[2],
+      );
+      return { d0, d1, deltaD, relU, dx0, dy0, dz0 };
+    }
+    return { d0, d1: null, deltaD: null, relU: null, dx0, dy0, dz0 };
+  })();
 
   const modeButtons: readonly [ViewportMode, string, typeof Layers][] =
     uiMode === "simple"
@@ -170,6 +196,26 @@ export function ViewportHost() {
               <span>{label}</span>
             </Button>
           ))}
+          <div className="flex items-center gap-1 ml-1 pl-1 border-l border-[var(--border-subtle)]">
+            <Button
+              variant={pp.measureMode ? "default" : "ghost"}
+              size="sm"
+              onClick={() => {
+                const next = !pp.measureMode;
+                pp.setMeasureMode(next);
+                if (next) {
+                  useStudyBuilderStore.getState().setPickIntent(null);
+                } else {
+                  pp.clearMeasurePoints();
+                }
+              }}
+              data-testid="toggle-measure-btn"
+            >
+              <Ruler className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("measureBtn")}</span>
+            </Button>
+            <HelpTip topic={t("measureBtn")} text={t("helpMeasureBtn")} />
+          </div>
         </div>
 
         <div className="flex items-center gap-3">
@@ -200,6 +246,8 @@ export function ViewportHost() {
               onClick={() => {
                 setActiveJobId(null);
                 pp.setProbeReading(null);
+                pp.clearMeasurePoints();
+                pp.setDeformedExtentSummary(null);
                 setViewportMode("setup");
               }}
               data-testid="toolbar-reset-results-btn"
@@ -214,6 +262,91 @@ export function ViewportHost() {
       {/* Main 3D Canvas Area */}
       <div className="relative flex-1 overflow-hidden">
         <SelectionBanner />
+
+        {(pp.measureMode || pp.measurePoints.length > 0) && (
+          <div
+            data-testid="measure-readout-card"
+            className="absolute top-3 right-3 z-20 w-64 rounded-lg border border-sky-500/45 bg-[var(--bg-panel)]/95 p-2.5 text-[11px] shadow-xl backdrop-blur space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold text-sky-300">
+                <Ruler className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t("measureBtn")}</span>
+              </span>
+              <div className="flex items-center gap-1">
+                {pp.measurePoints.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => pp.clearMeasurePoints()}
+                    className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] hover:bg-slate-800 cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Cerrar medición"
+                  onClick={() => {
+                    pp.setMeasureMode(false);
+                    pp.clearMeasurePoints();
+                  }}
+                  className="rounded p-0.5 hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {pp.measurePoints.length === 0 && (
+              <p className="text-[10px] text-[var(--text-muted)]">
+                Hacé clic en el punto A sobre el modelo 3D.
+              </p>
+            )}
+            {pp.measurePoints.length === 1 && (
+              <p className="text-[10px] text-sky-200">
+                Punto A fijado · Hacé clic en el punto B para medir.
+              </p>
+            )}
+            {measureReadout && (
+              <div className="space-y-1 font-mono-tech text-[10px] rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2">
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Distancia inicial (d₀):</span>
+                  <span className="font-semibold text-sky-300">
+                    {measureReadout.d0.toFixed(3)} {lengthUnit}
+                  </span>
+                </div>
+                <div className="text-[var(--text-muted)]">
+                  ΔX {Math.abs(measureReadout.dx0).toFixed(2)} · ΔY{" "}
+                  {Math.abs(measureReadout.dy0).toFixed(2)} · ΔZ{" "}
+                  {Math.abs(measureReadout.dz0).toFixed(2)} {lengthUnit}
+                </div>
+                {measureReadout.d1 !== null && measureReadout.deltaD !== null && (
+                  <>
+                    <div className="flex justify-between border-t border-[var(--border-subtle)] pt-1">
+                      <span className="text-[var(--text-muted)]">Deformada real (d₁):</span>
+                      <span className="font-semibold text-emerald-300">
+                        {measureReadout.d1.toFixed(3)} {lengthUnit}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-muted)]">Cambio Δd (1×):</span>
+                      <span className="font-semibold text-amber-300">
+                        {measureReadout.deltaD >= 0 ? "+" : ""}
+                        {measureReadout.deltaD.toExponential(2)} {lengthUnit}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-muted)]">Relativo |Δu|:</span>
+                      <span>
+                        {measureReadout.relU!.toPrecision(3)} {lengthUnit}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {viewportMode === "setup" && (
           <R3fSetupViewport

@@ -194,6 +194,7 @@ export interface StressConstraintSchema {
 }
 
 export type BandAxis = "X" | "Y" | "Z";
+export type InfillPattern = "gyroid" | "grid" | "honeycomb";
 
 export interface SectionBandSchema {
   axis: BandAxis;
@@ -209,6 +210,8 @@ export interface SectionBandSchema {
 export type MaterialInputSchema =
   | {
       preset_id: string;
+      relative_density?: number;
+      infill_pattern?: InfillPattern;
     }
   | {
       name: string;
@@ -216,6 +219,8 @@ export type MaterialInputSchema =
       poissons_ratio: number;
       yield_strength: number;
       density: number;
+      relative_density?: number;
+      infill_pattern?: InfillPattern;
     };
 
 export interface FemStudyCreateRequest {

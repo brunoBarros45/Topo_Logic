@@ -64,6 +64,17 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await expect(page.getByText(/Estanca|Watertight/i)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/Fidelidad/i)).toBeVisible({ timeout: 25_000 });
 
+  // Verify infill density & live printed weight estimator + 2-point ruler toggle
+  await expect(page.getByTestId("infill-control-card")).toBeVisible();
+  await expect(page.getByTestId("part-weight-summary")).toBeVisible();
+  await page.getByTestId("infill-preset-20").click();
+  await expect(page.getByTestId("part-weight-summary")).toContainText("20%");
+  await page.getByTestId("infill-preset-100").click();
+
+  await page.getByTestId("toggle-measure-btn").click();
+  await expect(page.getByTestId("measure-readout-card")).toBeVisible();
+  await page.getByTestId("toggle-measure-btn").click();
+
   // 2. Step 2 — Exercise 2-Plane Section Band (both Fixed & Wring/Estrujar modes) + opposing torques + CAD picking
   await page.getByTestId("wizard-step-2").click();
   await page.getByTestId("band-section-toggle").click();
@@ -123,6 +134,7 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
 
   await expect(page.getByTestId("deform-real-btn")).toBeVisible();
   await expect(page.getByTestId("deform-exaggeration-slider")).toBeVisible();
+  await expect(page.getByTestId("vtk-scale-bar")).toBeVisible();
 
   await page.getByTestId("viewport-mode-setup").click();
   await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();

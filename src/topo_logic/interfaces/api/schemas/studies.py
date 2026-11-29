@@ -26,7 +26,7 @@ from topo_logic.domain.boundary import (
 )
 from topo_logic.domain.exceptions import DomainValidationError, ResourceNotFoundError
 from topo_logic.domain.geometry import ElementType
-from topo_logic.domain.materials import MATERIAL_PRESETS_MM, IsotropicMaterial
+from topo_logic.domain.materials import MATERIAL_PRESETS_MM, InfillPattern, IsotropicMaterial
 from topo_logic.domain.results import (
     EquilibriumCheck,
     FemResultSummary,
@@ -204,6 +204,8 @@ class MaterialInputSchema(BaseModel):
     poissons_ratio: float | None = Field(default=None, ge=0.0, lt=0.5)
     yield_strength: float | None = Field(default=None, gt=0.0)
     density: float | None = Field(default=None, gt=0.0)
+    relative_density: float = Field(default=1.0, ge=0.05, le=1.0)
+    infill_pattern: InfillPattern = InfillPattern.GYROID
 
     def to_domain(self, unit_system: UnitSystem) -> IsotropicMaterial:
         if self.preset_id is not None:
@@ -213,7 +215,9 @@ class MaterialInputSchema(BaseModel):
                     f"Material preset '{self.preset_id}' was not found.",
                     details={"preset_id": self.preset_id},
                 )
-            return preset.to_unit_system(unit_system)
+            return preset.to_unit_system(unit_system).with_infill(
+                self.relative_density, self.infill_pattern
+            )
 
         if (
             self.name is None
@@ -233,7 +237,7 @@ class MaterialInputSchema(BaseModel):
             yield_strength=self.yield_strength,
             density=self.density,
             unit_system=unit_system,
-        )
+        ).with_infill(self.relative_density, self.infill_pattern)
 
 
 class SectionBandSchema(BaseModel):
