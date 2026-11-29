@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from topo_logic.domain.exceptions import UnderconstrainedModelError
 from topo_logic.domain.study import SolverKind
 
-_DIRECT_DOF_THRESHOLD = 80_000
+_DIRECT_DOF_THRESHOLD = 4_500
 
 
 def _build_pcg_preconditioner(k_csr: sp.csr_matrix) -> spla.LinearOperator:
@@ -38,6 +38,7 @@ def solve_reduced_systems(
     *,
     solver_kind: SolverKind,
     x0_list: list[NDArray[np.float64]] | None = None,
+    rtol: float = 1e-9,
 ) -> list[NDArray[np.float64]]:
     """Solve K_ff * u_f = f_f across multiple load-case RHS vectors."""
     n_free = int(k_ff.shape[0])
@@ -78,15 +79,28 @@ def solve_reduced_systems(
     # PCG with Algebraic Multigrid (PyAMG) or Jacobi fallback
     k_csr = k_ff.tocsr()
     precond = _build_pcg_preconditioner(k_csr)
+    direct_factor: spla.SuperLU | None = None
     for idx, rhs in enumerate(rhs_list):
         if float(np.linalg.norm(rhs)) == 0.0:
             solutions.append(np.zeros(n_free, dtype=np.float64))
             continue
         x0 = None if x0_list is None else x0_list[idx]
-        sol, info = spla.cg(k_csr, rhs, x0=x0, rtol=1e-9, atol=0.0, maxiter=5000, M=precond)
+        sol, info = spla.cg(
+            k_csr, rhs, x0=x0, rtol=rtol, atol=0.0, maxiter=5000, M=precond
+        )
         if info != 0 or not bool(np.all(np.isfinite(sol))):
-            raise UnderconstrainedModelError(
-                f"PCG solver failed to converge cleanly (scipy info={info})."
-            )
+            # Safe direct LU fallback on ill-conditioned or near-singular intermediate steps
+            try:
+                if direct_factor is None:
+                    direct_factor = spla.splu(k_ff.tocsc())
+                sol = np.asarray(direct_factor.solve(rhs), dtype=np.float64)
+                if not bool(np.all(np.isfinite(sol))):
+                    raise UnderconstrainedModelError(
+                        "Direct fallback produced non-finite displacements."
+                    )
+            except RuntimeError as exc:
+                raise UnderconstrainedModelError(
+                    f"PCG failed (info={info}) and direct LU fallback failed: {exc}"
+                ) from exc
         solutions.append(np.asarray(sol, dtype=np.float64))
     return solutions
