@@ -172,6 +172,8 @@ export function VtkResultsViewport({
 
     const ro = new ResizeObserver(() => {
       grw.resize();
+      grw.getRenderer().resetCameraClippingRange();
+      grw.getRenderWindow().render();
     });
     ro.observe(el);
 
@@ -196,6 +198,11 @@ export function VtkResultsViewport({
       subAnim.unsubscribe();
       subEnd.unsubscribe();
       ro.disconnect();
+      marchingCubes.setInputData(null as unknown as never);
+      ghostMapper.setInputData(null as unknown as never);
+      mapper.setInputData(null as unknown as never);
+      framedKeyRef.current = null;
+      grw.setContainer(null as unknown as HTMLElement);
       planeX.delete();
       planeY.delete();
       planeZ.delete();
@@ -272,7 +279,9 @@ export function VtkResultsViewport({
       rt.mapper.setScalarVisibility(true);
       rt.mapper.setScalarModeToUsePointData();
       rt.mapper.setScalarRange(minVal, Math.max(maxVal, minVal + 1e-6));
+      rt.warpedPoly.modified();
       rt.mapper.setInputData(rt.warpedPoly);
+      rt.mapper.modified();
 
       rt.ghostMapper.setInputData(resource.polyData);
       rt.ghostActor.setVisibility(showGhostWireframe);
@@ -283,9 +292,13 @@ export function VtkResultsViewport({
       rt.ghostActor.setVisibility(false);
       rt.marchingCubes.setInputData(resource.imageData);
       rt.marchingCubes.setContourValue(densityThreshold);
+      rt.marchingCubes.modified();
+      rt.marchingCubes.update();
+      const isoPoly = rt.marchingCubes.getOutputData();
       rt.mapper.setScalarVisibility(false);
       rt.actor.getProperty().setColor(0.22, 0.74, 0.97);
-      rt.mapper.setInputConnection(rt.marchingCubes.getOutputPort());
+      rt.mapper.setInputData(isoPoly);
+      rt.mapper.modified();
       rt.bounds = resource.bounds;
     }
 
@@ -323,6 +336,13 @@ export function VtkResultsViewport({
       renderer.resetCameraClippingRange();
     }
     rw.render();
+    const raf = requestAnimationFrame(() => {
+      if (!runtimeRef.current) return;
+      rt.grw.resize();
+      renderer.resetCameraClippingRange();
+      rw.render();
+    });
+    return () => cancelAnimationFrame(raf);
   }, [
     resource,
     revision,

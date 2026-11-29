@@ -111,16 +111,33 @@ class SimpTopologyOptimizer:
             resolved_regions=resolved_regions,
             design_zones=study.design_zones,
         )
+
+        design_mask = ~passive_void
+        v_design = float(np.sum(elem_volumes[design_mask]))
+        target_vol = study.target_volume_fraction * v_design
+
+        if study.preserve_boundary_regions:
+            bc_region_ids = {sup.region_id for sup in fem_cfg.supports}
+            for lc in fem_cfg.load_cases:
+                for ld in lc.loads:
+                    bc_region_ids.add(ld.region_id)
+            bc_node_mask = np.zeros(len(mesh.nodes), dtype=bool)
+            for rid in bc_region_ids:
+                reg_resolved = resolved_regions.get(rid)
+                if reg_resolved is not None and len(reg_resolved.node_indices) > 0:
+                    bc_node_mask[reg_resolved.node_indices] = True
+            bc_solid_mask = np.any(bc_node_mask[mesh.elements], axis=1) & design_mask
+            candidate_solid = passive_solid | bc_solid_mask
+            if float(np.sum(elem_volumes[candidate_solid])) < 0.75 * target_vol:
+                passive_solid = candidate_solid
+
         free_elem_mask = ~(passive_solid | passive_void)
         if not np.any(free_elem_mask):
             raise DomainValidationError(
                 "Passive design zones leave zero free design elements to optimize."
             )
 
-        design_mask = ~passive_void
-        v_design = float(np.sum(elem_volumes[design_mask]))
         v_solid = float(np.sum(elem_volumes[passive_solid]))
-        target_vol = study.target_volume_fraction * v_design
         if target_vol <= v_solid:
             raise DomainValidationError(
                 "Target volume is smaller than or equal to the mandatory PASSIVE_SOLID volume.",

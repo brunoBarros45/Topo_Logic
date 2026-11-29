@@ -127,6 +127,7 @@ class TopOptStudyConfig:
     use_continuation: bool = True
     stress_constraint: StressConstraintConfig = StressConstraintConfig()
     design_zones: tuple[DesignZone, ...] = ()
+    preserve_boundary_regions: bool = False
 
     def __post_init__(self) -> None:
         if not (0.05 <= self.target_volume_fraction <= 0.95):

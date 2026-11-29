@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Download,
   Play,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
@@ -41,7 +42,6 @@ export function Step4CalculateResults() {
     activeMeshId,
     activeJobId,
     meshQuality,
-    setActiveMeshId,
     setActiveJobId,
     setViewportMode,
     setWizardStep,
@@ -87,6 +87,7 @@ export function Step4CalculateResults() {
   }, [activeJobId, isCompleted, setViewportMode]);
 
   const deformSwId = useId();
+  const exaggerateSwId = useId();
   const animSwId = useId();
 
   const activeMaterial =
@@ -131,7 +132,6 @@ export function Step4CalculateResults() {
         quality: meshQuality,
       });
       targetMeshId = h8Mesh.id;
-      setActiveMeshId(h8Mesh.id);
     }
     const job = await topoptMutation.mutateAsync({
       ...buildPayloadBase(targetMeshId, "H8"),
@@ -147,6 +147,7 @@ export function Step4CalculateResults() {
       use_continuation: s.useContinuation,
       stress_constraint: s.stressConstraint,
       design_zones: s.designZones,
+      preserve_boundary_regions: true,
     });
     autoSwitchedJobRef.current = null;
     setActiveJobId(job.id);
@@ -322,7 +323,9 @@ export function Step4CalculateResults() {
                 {primaryLc.displacement_stats.unit}
               </div>
               <div className="text-[10px] text-[var(--text-muted)]">
-                Visual ×{pp.lastAppliedScaleFactor.toFixed(1)}
+                {pp.deformMode === "real"
+                  ? "Escala real 1×"
+                  : `Visual ×${pp.lastAppliedScaleFactor.toFixed(1)}`}
               </div>
             </div>
           </div>
@@ -360,24 +363,19 @@ export function Step4CalculateResults() {
 
             {pp.deformEnabled && (
               <>
-                <div className="flex gap-1.5">
-                  <Button
-                    size="sm"
-                    className="flex-1"
-                    variant={pp.deformMode === "auto" ? "default" : "outline"}
-                    onClick={() => pp.setDeformMode("auto")}
-                  >
-                    {t("deformAuto")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="flex-1"
-                    variant={pp.deformMode === "real" ? "default" : "outline"}
-                    onClick={() => pp.setDeformMode("real")}
-                  >
-                    {t("deformReal")}
-                  </Button>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor={exaggerateSwId} className="mb-0">
+                    {t("exaggerateDeform")}
+                  </Label>
+                  <Switch
+                    id={exaggerateSwId}
+                    checked={pp.deformMode === "auto"}
+                    onCheckedChange={(on) => pp.setDeformMode(on ? "auto" : "real")}
+                  />
                 </div>
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  {t("exaggerateHint")}
+                </p>
 
                 {pp.deformMode === "auto" && (
                   <div>
@@ -409,6 +407,21 @@ export function Step4CalculateResults() {
               </>
             )}
           </div>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              setActiveJobId(null);
+              pp.setProbeReading(null);
+              setViewportMode("setup");
+            }}
+            data-testid="reset-fem-results-btn"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t("resetPartBtn")}</span>
+          </Button>
         </Card>
       )}
 
@@ -431,6 +444,20 @@ export function Step4CalculateResults() {
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t("downloadStl")}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              setActiveJobId(null);
+              pp.setProbeReading(null);
+              setViewportMode("setup");
+            }}
+            data-testid="reset-results-btn"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t("resetPartBtn")}</span>
           </Button>
         </Card>
       )}

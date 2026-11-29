@@ -239,6 +239,7 @@ export interface TopOptStudyCreateRequest {
   use_continuation: boolean;
   stress_constraint: StressConstraintSchema;
   design_zones: DesignZoneSchema[];
+  preserve_boundary_regions?: boolean;
 }
 
 export interface JobResponse {

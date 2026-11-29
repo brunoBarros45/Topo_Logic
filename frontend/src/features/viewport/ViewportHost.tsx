@@ -48,6 +48,7 @@ export function ViewportHost() {
     viewportMode,
     splitPreset,
     cameraSyncEnabled,
+    setActiveJobId,
     setViewportMode,
     setSplitPreset,
     setCameraSyncEnabled,
@@ -234,6 +235,21 @@ export function ViewportHost() {
             loadCaseId={pp.activeLoadCaseId}
             isCompleted={isCompleted}
           />
+          {isCompleted && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setActiveJobId(null);
+                pp.setProbeReading(null);
+                setViewportMode("setup");
+              }}
+              data-testid="toolbar-reset-results-btn"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("resetShortBtn")}</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -262,7 +278,8 @@ export function ViewportHost() {
                 viewerId="r3f-reconstructed"
                 resourceKey={reconstructedGlbKey}
                 axisConvention={axisConvention}
-                statusLabel="Reconstructed Watertight CAD (.glb)"
+                statusLabel="Pieza Optimizada Reconstruida (.glb)"
+                readOnly
               />
             ) : (
               <VtkResultsViewport
@@ -299,13 +316,23 @@ export function ViewportHost() {
                   statusLabel="Pre-Process (R3F)"
                 />
                 <div className="relative h-full w-full">
-                  <VtkResultsViewport
-                    viewerId="vtk-split-right"
-                    resourceKey={resultsKey}
-                    axisConvention={axisConvention}
-                    unitLabel={unitLabel}
-                    statusLabel="Results (VTK.js)"
-                  />
+                  {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
+                    <R3fSetupViewport
+                      viewerId="r3f-split-reconstructed"
+                      resourceKey={reconstructedGlbKey}
+                      axisConvention={axisConvention}
+                      statusLabel="Pieza Optimizada Reconstruida (.glb)"
+                      readOnly
+                    />
+                  ) : (
+                    <VtkResultsViewport
+                      viewerId="vtk-split-right"
+                      resourceKey={resultsKey}
+                      axisConvention={axisConvention}
+                      unitLabel={unitLabel}
+                      statusLabel="Results (VTK.js)"
+                    />
+                  )}
                   {isFemCompleted && (
                     <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
                   )}
@@ -380,22 +407,37 @@ export function ViewportHost() {
                 </div>
 
                 <div>
-                  <div className="flex justify-between mb-0.5">
+                  <div className="flex items-center justify-between mb-0.5">
                     <span>{t("deformScale")}:</span>
-                    <span className="font-mono-tech">
-                      {pp.deformMode === "auto"
-                        ? `Auto (×${pp.lastAppliedScaleFactor.toFixed(1)})`
-                        : `${pp.deformScale.toFixed(0)}×`}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono-tech">
+                        {pp.deformMode === "real"
+                          ? t("deformReal")
+                          : pp.deformMode === "auto"
+                            ? `Auto (×${pp.lastAppliedScaleFactor.toFixed(1)})`
+                            : `${pp.deformScale.toFixed(0)}×`}
+                      </span>
+                      {pp.deformMode !== "real" && (
+                        <button
+                          type="button"
+                          onClick={() => pp.setDeformMode("real")}
+                          className="rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[10px] hover:bg-slate-800 cursor-pointer"
+                        >
+                          1×
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <Slider
                     min={0}
                     max={200}
                     step={1}
                     value={[
-                      pp.deformMode === "auto"
-                        ? Math.min(200, Math.round(pp.lastAppliedScaleFactor))
-                        : pp.deformScale,
+                      pp.deformMode === "real"
+                        ? 1
+                        : pp.deformMode === "auto"
+                          ? Math.min(200, Math.round(pp.lastAppliedScaleFactor))
+                          : pp.deformScale,
                     ]}
                     onValueChange={([v]) => pp.setDeformScale(v)}
                     aria-label={t("deformScale")}

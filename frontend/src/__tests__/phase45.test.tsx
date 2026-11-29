@@ -19,6 +19,8 @@ import {
   toSolverTorque,
 } from "@/engine/unitConversions";
 import { computeAutoDeformFactor } from "@/features/viewport/VtkResultsViewport";
+import { applyCadCreaseNormals, sceneRegistry } from "@/engine/sceneRegistry";
+import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
@@ -152,5 +154,19 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(screen.getByTestId("wizard-step-2")).toBeInTheDocument();
 
     vi.unstubAllGlobals();
+  });
+
+  it("defaults to real 1x deformation, reconstructed GLB TopOpt view, and splits sharp CAD crease normals", () => {
+    const ppState = usePostProcessStore.getState();
+    expect(ppState.deformMode).toBe("real");
+    expect(ppState.topOptViewMode).toBe("reconstructed_glb");
+
+    const indexedBox = new THREE.BoxGeometry(10, 10, 10);
+    const creased = applyCadCreaseNormals(indexedBox, 35);
+    const res = sceneRegistry.registerR3fGeometry("test-crease-box", creased);
+    // toCreasedNormals expands to non-indexed 36 vertices (12 triangles * 3) with crisp normals
+    expect(res.vertexCount).toBe(36);
+    expect(res.geometry.getAttribute("normal")).toBeDefined();
+    sceneRegistry.deleteResource("test-crease-box");
   });
 });

@@ -296,3 +296,77 @@ def test_gmsh_c3d10_fast_on_repaired_box() -> None:
     assert elapsed < 10.0
     assert summary.element_count > 0
     assert summary.min_scaled_jacobian > 0.0
+
+
+def test_topopt_preserve_boundary_regions_keeps_bc_elements_solid() -> None:
+    from topo_logic.domain import FilterKind, OptimizerKind, TopOptStudyConfig
+    from topo_logic.infrastructure.topopt import SimpTopologyOptimizer
+
+    box = trimesh.creation.box(extents=(24.0, 8.0, 8.0))
+    box.apply_translation((12.0, 4.0, 4.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-topopt-preserve",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    fem_cfg = FemStudyConfig(
+        geometry_id="geom-topopt-preserve",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="fix-x0",
+                name="Fixed",
+                selector=PlaneSelector(
+                    point=(0.0, 4.0, 4.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+            BoundaryRegion(
+                id="load-x24",
+                name="Loaded",
+                selector=PlaneSelector(
+                    point=(24.0, 4.0, 4.0), normal=(1.0, 0.0, 0.0), tolerance=0.2
+                ),
+            ),
+        ),
+        supports=(SupportBC(region_id="fix-x0", support_type=SupportType.FIXED),),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Tip Shear",
+                loads=(ForceLoad(region_id="load-x24", force_vector=(0.0, 0.0, -500.0)),),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.DIRECT,
+    )
+    study = TopOptStudyConfig(
+        fem_config=fem_cfg,
+        target_volume_fraction=0.5,
+        filter_kind=FilterKind.HEAVISIDE_PROJECTION,
+        optimizer_kind=OptimizerKind.OC,
+        max_iterations=10,
+        preserve_boundary_regions=True,
+    )
+    _, density_payload = SimpTopologyOptimizer().run_optimization(
+        job_id="job-preserve-bc",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_iteration=lambda _ev: None,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+    fix_elem_mask = np.any(mesh.nodes[mesh.elements, 0] < 0.1, axis=1)
+    load_elem_mask = np.any(mesh.nodes[mesh.elements, 0] > 23.9, axis=1)
+    with np.load(io.BytesIO(density_payload), allow_pickle=False) as zf:
+        densities = np.asarray(zf["densities_phys"], dtype=np.float64)
+    assert np.all(densities[fix_elem_mask] >= 0.99)
+    assert np.all(densities[load_elem_mask] >= 0.99)

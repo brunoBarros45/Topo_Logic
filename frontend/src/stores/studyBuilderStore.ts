@@ -236,13 +236,13 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   highlightedRegionId: null,
   selectedLoadRegionId: null,
 
-  targetVolumeFraction: 0.4,
+  targetVolumeFraction: 0.5,
   penalty: 3.0,
-  filterKind: "cone_density",
+  filterKind: "heaviside_projection",
   filterRadiusRatio: 1.5,
   optimizerKind: "oc",
   moveLimit: 0.2,
-  maxIterations: 25,
+  maxIterations: 35,
   useContinuation: true,
   stressConstraint: {
     enabled: false,

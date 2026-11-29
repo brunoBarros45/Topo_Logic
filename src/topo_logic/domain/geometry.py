@@ -168,13 +168,13 @@ def recommend_element_size(
     if element_type is ElementType.H8:
         budgets = {
             MeshQuality.COARSE: 800.0,
-            MeshQuality.MEDIUM: 3500.0,
+            MeshQuality.MEDIUM: 5000.0,
             MeshQuality.FINE: 12000.0,
             MeshQuality.ULTRA: 35000.0,
         }
         wall_divs = {
             MeshQuality.COARSE: 1.2,
-            MeshQuality.MEDIUM: 2.0,
+            MeshQuality.MEDIUM: 2.5,
             MeshQuality.FINE: 3.0,
             MeshQuality.ULTRA: 4.0,
         }

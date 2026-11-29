@@ -377,6 +377,7 @@ class TopOptStudyCreateRequest(BaseModel):
     use_continuation: bool = True
     stress_constraint: StressConstraintSchema = Field(default_factory=StressConstraintSchema)
     design_zones: list[DesignZoneSchema] = Field(default_factory=list)
+    preserve_boundary_regions: bool = False
 
     def to_domain(self) -> TopOptStudyConfig:
         fem_config = FemStudyConfig(
@@ -402,6 +403,7 @@ class TopOptStudyCreateRequest(BaseModel):
             use_continuation=self.use_continuation,
             stress_constraint=self.stress_constraint.to_domain(),
             design_zones=tuple(z.to_domain() for z in self.design_zones),
+            preserve_boundary_regions=self.preserve_boundary_regions,
         )
 
 
