@@ -20,7 +20,7 @@ export const TRANSLATIONS = {
     language: "Idioma",
     tabModel: "Modelo y Malla",
     tabPhysics: "Cargas y Estudio",
-    tabResults: "Resultados y Jobs",
+    tabResults: "Resultados",
     viewSetup: "Pre-proceso (R3F)",
     viewResults: "Resultados (VTK.js)",
     viewSetupShort: "Pieza y Cargas",
@@ -84,12 +84,10 @@ export const TRANSLATIONS = {
     downloadVti: "Vóxeles TopOpt (.vti)",
     downloadStl: "Geometría reconstruida (.stl)",
     downloadGlb: "Malla 3D (.glb)",
-    analyticsDrawer: "Convergencia y Comparación (Recharts)",
+    analyticsDrawer: "Convergencia TopOpt (Recharts)",
     chartCompliance: "Compliance / Energía de deformación",
     chartMassVolume: "Fracción de volumen y Masa restante",
     chartDensityStress: "Cambio Δρ y Tensión máx.",
-    compareTab: "Comparar simulaciones",
-    selectCompareJob: "Segunda simulación a comparar",
     massSaved: "Masa ahorrada",
     reduction: "Reducción",
     equilibriumBalanced: "Equilibrio estático verificado",
@@ -130,6 +128,10 @@ export const TRANSLATIONS = {
     bandPlane1: "Plano 1 (Base fija)",
     bandPlane2: "Plano 2 (Cabezal carga)",
     bandApplyUpperLoad: "Aplicar fuerza/torque en tapa superior (arriba del Plano 2)",
+    emptyViewportHint:
+      "Sin pieza cargada — subí un archivo .STL, .OBJ, .PLY o .STEP desde el panel izquierdo",
+    noActiveResults:
+      "Sin resultados en esta sesión. Ejecutá un cálculo para ver los resultados aquí.",
   },
   en: {
     appName: "Topo_Logic",
@@ -150,7 +152,7 @@ export const TRANSLATIONS = {
     language: "Language",
     tabModel: "Model & Mesh",
     tabPhysics: "Loads & Study",
-    tabResults: "Results & Jobs",
+    tabResults: "Results",
     viewSetup: "Pre-Process (R3F)",
     viewResults: "Results (VTK.js)",
     viewSetupShort: "Part & Loads",
@@ -214,12 +216,10 @@ export const TRANSLATIONS = {
     downloadVti: "TopOpt Voxels (.vti)",
     downloadStl: "Reconstructed CAD (.stl)",
     downloadGlb: "3D Mesh (.glb)",
-    analyticsDrawer: "Convergence & Comparison (Recharts)",
+    analyticsDrawer: "TopOpt Convergence (Recharts)",
     chartCompliance: "Compliance / Strain Energy",
     chartMassVolume: "Volume Fraction & Remaining Mass",
     chartDensityStress: "Max Δρ & Peak Von Mises",
-    compareTab: "Compare simulations",
-    selectCompareJob: "Compare against job",
     massSaved: "Mass saved",
     reduction: "Reduction",
     equilibriumBalanced: "Global static equilibrium verified",
@@ -259,6 +259,10 @@ export const TRANSLATIONS = {
     bandPlane1: "Plane 1 (Fixed base)",
     bandPlane2: "Plane 2 (Load head)",
     bandApplyUpperLoad: "Apply force/torque on upper cap (above Plane 2)",
+    emptyViewportHint:
+      "No part loaded — upload an .STL, .OBJ, .PLY, or .STEP file from the left panel",
+    noActiveResults:
+      "No active results in this session. Run a simulation to view results here.",
   },
 } as const;
 

@@ -18,6 +18,7 @@ import {
 } from "@/engine/floodFillPicker";
 import { sceneRegistry, type R3fMeshResource } from "@/engine/sceneRegistry";
 import { LoadGlyphs3D } from "@/features/viewport/LoadGlyphs3D";
+import { useT } from "@/i18n/useT";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
@@ -552,6 +553,7 @@ export function R3fSetupViewport({
   statusLabel,
   readOnly = false,
 }: R3fSetupViewportProps) {
+  const t = useT();
   const pickIntent = useStudyBuilderStore((s) => s.pickIntent);
   const pickingActive = useStudyBuilderStore((s) => s.pickingActive);
   const isPicking = !readOnly && (pickingActive || pickIntent !== null);
@@ -576,6 +578,17 @@ export function R3fSetupViewport({
           readOnly={readOnly}
         />
       </Canvas>
+
+      {!resourceKey && !readOnly && (
+        <div
+          data-testid="empty-viewport-hint"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center p-6"
+        >
+          <div className="max-w-sm rounded-lg border border-slate-800 bg-slate-950/80 px-4 py-3 text-center text-xs text-slate-300 backdrop-blur">
+            {t("emptyViewportHint")}
+          </div>
+        </div>
+      )}
 
       {statusLabel && (
         <div className="pointer-events-none absolute top-3 left-3 rounded bg-slate-950/75 px-2 py-1 text-[11px] font-mono-tech text-slate-300 border border-slate-800">

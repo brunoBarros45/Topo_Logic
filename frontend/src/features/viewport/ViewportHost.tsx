@@ -31,7 +31,6 @@ import {
 } from "@/stores/postProcessStore";
 import {
   useWorkspaceStore,
-  type SplitPreset,
   type ViewportMode,
 } from "@/stores/workspaceStore";
 
@@ -42,15 +41,12 @@ export function ViewportHost() {
     activeGeometryId,
     activeMeshId,
     activeJobId,
-    compareJobId,
     uiMode,
     showMeshOverlay,
     viewportMode,
-    splitPreset,
     cameraSyncEnabled,
     setActiveJobId,
     setViewportMode,
-    setSplitPreset,
     setCameraSyncEnabled,
   } = useWorkspaceStore();
 
@@ -61,7 +57,6 @@ export function ViewportHost() {
   const activeGeometry =
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
-  const compareJob = jobsQuery.data?.find((j) => j.id === compareJobId) ?? null;
 
   const isCompleted = activeJob?.status === "completed";
   const isFemCompleted = isCompleted && activeJob?.study_type === "static_fem";
@@ -116,25 +111,6 @@ export function ViewportHost() {
   useLoadFemVtpResource(activeJobId, pp.activeLoadCaseId, isFemCompleted);
   useLoadTopOptVtiResource(activeJobId, isTopOptCompleted);
 
-  const compareIsFem =
-    compareJob?.status === "completed" && compareJob.study_type === "static_fem";
-  const compareIsTopOpt =
-    compareJob?.status === "completed" &&
-    compareJob.study_type === "topology_optimization";
-  const compareFemSummary = useFemSummaryQuery(compareJobId, Boolean(compareIsFem));
-  const compareLcId =
-    compareFemSummary.data?.load_case_results[0]?.load_case_id ?? pp.activeLoadCaseId;
-
-  useLoadFemVtpResource(
-    compareJobId,
-    compareLcId,
-    Boolean(compareIsFem && viewportMode === "split" && splitPreset === "job_vs_job"),
-  );
-  useLoadTopOptVtiResource(
-    compareJobId,
-    Boolean(compareIsTopOpt && viewportMode === "split" && splitPreset === "job_vs_job"),
-  );
-
   const resultsKey =
     isFemCompleted && activeJobId && pp.activeLoadCaseId
       ? `fem-vtp:${activeJobId}:${pp.activeLoadCaseId}`
@@ -142,13 +118,6 @@ export function ViewportHost() {
         ? pp.topOptViewMode === "reconstructed_glb"
           ? reconstructedGlbKey
           : `topopt-vti:${activeJobId}`
-        : null;
-
-  const compareResultsKey =
-    compareIsFem && compareJobId && compareLcId
-      ? `fem-vtp:${compareJobId}:${compareLcId}`
-      : compareIsTopOpt && compareJobId
-        ? `topopt-vti:${compareJobId}`
         : null;
 
   const femRes = resultsKey ? sceneRegistry.get(resultsKey) : undefined;
@@ -203,18 +172,6 @@ export function ViewportHost() {
         </div>
 
         <div className="flex items-center gap-3">
-          {uiMode === "advanced" && viewportMode === "split" && (
-            <NativeSelect
-              value={splitPreset}
-              aria-label="Split comparison mode"
-              onChange={(e) => setSplitPreset(e.target.value as SplitPreset)}
-              className="w-44"
-            >
-              <option value="setup_vs_results">Setup vs Results</option>
-              <option value="job_vs_job">Active vs Compare Job</option>
-            </NativeSelect>
-          )}
-
           {uiMode === "advanced" && (
             <div className="flex items-center gap-1.5 text-[11px]">
               <Link2 className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
@@ -312,56 +269,35 @@ export function ViewportHost() {
 
         {viewportMode === "split" && (
           <div className="grid h-full w-full grid-cols-2 divide-x divide-[var(--border-subtle)]">
-            {splitPreset === "setup_vs_results" ? (
-              <>
+            <R3fSetupViewport
+              viewerId="r3f-split-left"
+              resourceKey={setupKey}
+              meshOverlayKey={meshGlbKey}
+              axisConvention={axisConvention}
+              statusLabel="Pre-Process (R3F)"
+            />
+            <div className="relative h-full w-full">
+              {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
                 <R3fSetupViewport
-                  viewerId="r3f-split-left"
-                  resourceKey={setupKey}
-                  meshOverlayKey={meshGlbKey}
+                  viewerId="r3f-split-reconstructed"
+                  resourceKey={reconstructedGlbKey}
                   axisConvention={axisConvention}
-                  statusLabel="Pre-Process (R3F)"
+                  statusLabel="Pieza Optimizada Reconstruida (.glb)"
+                  readOnly
                 />
-                <div className="relative h-full w-full">
-                  {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
-                    <R3fSetupViewport
-                      viewerId="r3f-split-reconstructed"
-                      resourceKey={reconstructedGlbKey}
-                      axisConvention={axisConvention}
-                      statusLabel="Pieza Optimizada Reconstruida (.glb)"
-                      readOnly
-                    />
-                  ) : (
-                    <VtkResultsViewport
-                      viewerId="vtk-split-right"
-                      resourceKey={resultsKey}
-                      axisConvention={axisConvention}
-                      unitLabel={unitLabel}
-                      statusLabel="Results (VTK.js)"
-                    />
-                  )}
-                  {isFemCompleted && (
-                    <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
+              ) : (
                 <VtkResultsViewport
-                  viewerId="vtk-split-a"
+                  viewerId="vtk-split-right"
                   resourceKey={resultsKey}
                   axisConvention={axisConvention}
                   unitLabel={unitLabel}
-                  statusLabel={`Sim A: ${activeJobId?.slice(0, 8) ?? "—"}`}
+                  statusLabel="Results (VTK.js)"
                 />
-                <VtkResultsViewport
-                  viewerId="vtk-split-b"
-                  resourceKey={compareResultsKey}
-                  axisConvention={axisConvention}
-                  unitLabel={unitLabel}
-                  statusLabel={`Sim B: ${compareJobId?.slice(0, 8) ?? "Select Compare Job"}`}
-                />
-              </>
-            )}
+              )}
+              {isFemCompleted && (
+                <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
+              )}
+            </div>
           </div>
         )}
 

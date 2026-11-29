@@ -53,6 +53,7 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
 
   await page.goto("/");
   await expect(page.getByText(/v0\.5\./)).toBeVisible();
+  await expect(page.getByTestId("empty-viewport-hint")).toBeVisible();
 
   // 1. Simple Mode starts ready without manual project creation — Upload small box STL
   await page.getByTestId("geometry-file-input").setInputFiles({
@@ -147,6 +148,12 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
 
   await page.getByTestId("reset-fem-results-btn").click();
   await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();
+
+  // Verify reload starts completely clean without preloaded parts or saved results
+  await page.reload();
+  await expect(page.getByText(/v0\.5\./)).toBeVisible();
+  await expect(page.getByTestId("empty-viewport-hint")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("wizard-fem-results-card")).toHaveCount(0);
 
   expect(pageErrors).toEqual([]);
 });

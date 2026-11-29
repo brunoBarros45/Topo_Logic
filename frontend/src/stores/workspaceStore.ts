@@ -8,7 +8,6 @@ export type UiMode = "simple" | "advanced";
 export type WizardStep = 1 | 2 | 3 | 4;
 export type SidebarTab = "model" | "physics" | "results";
 export type ViewportMode = "setup" | "results" | "split";
-export type SplitPreset = "setup_vs_results" | "job_vs_job";
 
 const THEME_STORAGE_KEY = "topo-color-scheme";
 const LOCALE_STORAGE_KEY = "topo-locale";
@@ -65,14 +64,12 @@ export interface WorkspaceState {
   activeGeometryId: string | null;
   activeMeshId: string | null;
   activeJobId: string | null;
-  compareJobId: string | null;
   uiMode: UiMode;
   wizardStep: WizardStep;
   meshQuality: MeshQuality;
   showMeshOverlay: boolean;
   sidebarTab: SidebarTab;
   viewportMode: ViewportMode;
-  splitPreset: SplitPreset;
   cameraSyncEnabled: boolean;
   themeMode: ThemeMode;
   locale: Locale;
@@ -82,14 +79,12 @@ export interface WorkspaceState {
   setActiveGeometryId: (geometryId: string | null) => void;
   setActiveMeshId: (meshId: string | null) => void;
   setActiveJobId: (jobId: string | null) => void;
-  setCompareJobId: (jobId: string | null) => void;
   setUiMode: (mode: UiMode) => void;
   setWizardStep: (step: WizardStep) => void;
   setMeshQuality: (quality: MeshQuality) => void;
   setShowMeshOverlay: (show: boolean) => void;
   setSidebarTab: (tab: SidebarTab) => void;
   setViewportMode: (mode: ViewportMode) => void;
-  setSplitPreset: (preset: SplitPreset) => void;
   setCameraSyncEnabled: (enabled: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setLocale: (locale: Locale) => void;
@@ -101,14 +96,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   activeGeometryId: null,
   activeMeshId: null,
   activeJobId: null,
-  compareJobId: null,
   uiMode: readInitialUiMode(),
   wizardStep: 1,
   meshQuality: "medium",
   showMeshOverlay: false,
   sidebarTab: "model",
   viewportMode: "setup",
-  splitPreset: "setup_vs_results",
   cameraSyncEnabled: true,
   themeMode: readInitialTheme(),
   locale: readInitialLocale(),
@@ -120,13 +113,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       activeGeometryId: null,
       activeMeshId: null,
       activeJobId: null,
-      compareJobId: null,
+      viewportMode: "setup",
     }),
   setActiveGeometryId: (activeGeometryId) =>
-    set({ activeGeometryId, activeMeshId: null }),
+    set({ activeGeometryId, activeMeshId: null, activeJobId: null }),
   setActiveMeshId: (activeMeshId) => set({ activeMeshId }),
   setActiveJobId: (activeJobId) => set({ activeJobId }),
-  setCompareJobId: (compareJobId) => set({ compareJobId }),
   setUiMode: (uiMode) => {
     try {
       localStorage.setItem(UI_MODE_STORAGE_KEY, uiMode);
@@ -140,7 +132,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
   setViewportMode: (viewportMode) => set({ viewportMode }),
-  setSplitPreset: (splitPreset) => set({ splitPreset }),
   setCameraSyncEnabled: (cameraSyncEnabled) => set({ cameraSyncEnabled }),
   setThemeMode: (themeMode) => {
     try {

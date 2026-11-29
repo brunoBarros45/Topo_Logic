@@ -146,6 +146,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     render(wrapWithQuery(<App />));
     expect(screen.getByTestId("wizard-step-1")).toBeInTheDocument();
     expect(screen.getByTestId("wizard-step-4")).toBeInTheDocument();
+    expect(screen.getByTestId("empty-viewport-hint")).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByTestId("ui-mode-advanced-btn"));
@@ -155,6 +156,25 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(screen.getByTestId("wizard-step-2")).toBeInTheDocument();
 
     vi.unstubAllGlobals();
+  });
+
+  it("starts with empty selection, omits compareJobId, and clears activeJobId when geometry changes", () => {
+    const initial = useWorkspaceStore.getState();
+    expect(initial.activeGeometryId).toBeNull();
+    expect(initial.activeMeshId).toBeNull();
+    expect(initial.activeJobId).toBeNull();
+    expect("compareJobId" in initial).toBe(false);
+
+    initial.setActiveGeometryId("geom-1");
+    initial.setActiveMeshId("mesh-1");
+    initial.setActiveJobId("job-1");
+    expect(useWorkspaceStore.getState().activeJobId).toBe("job-1");
+
+    useWorkspaceStore.getState().setActiveGeometryId("geom-2");
+    const afterChange = useWorkspaceStore.getState();
+    expect(afterChange.activeGeometryId).toBe("geom-2");
+    expect(afterChange.activeMeshId).toBeNull();
+    expect(afterChange.activeJobId).toBeNull();
   });
 
   it("defaults to real 1x deformation, reconstructed GLB TopOpt view, and splits sharp CAD crease normals", () => {
