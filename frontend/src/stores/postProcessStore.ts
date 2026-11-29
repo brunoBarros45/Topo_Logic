@@ -80,7 +80,7 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   animateDeform: false,
   rotationalWarpEnabled: true,
   activeTorsionAxis: null,
-  showGhostWireframe: true,
+  showGhostWireframe: false,
   clipX: { enabled: false, ratio: 0.5 },
   clipY: { enabled: false, ratio: 0.5 },
   clipZ: { enabled: false, ratio: 0.5 },

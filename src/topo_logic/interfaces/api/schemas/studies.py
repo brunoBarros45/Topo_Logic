@@ -241,6 +241,7 @@ class SectionBandSchema(BaseModel):
     plane1_coord: float
     plane2_coord: float
     fix_lower_cap: bool = True
+    rigid_lower_cap: bool = False
     rigid_upper_cap: bool = True
     protect_outside_in_topopt: bool = True
     rigid_stiffness_factor: float = Field(default=500.0, ge=1.0, le=1e5)
@@ -251,6 +252,7 @@ class SectionBandSchema(BaseModel):
             plane1_coord=self.plane1_coord,
             plane2_coord=self.plane2_coord,
             fix_lower_cap=self.fix_lower_cap,
+            rigid_lower_cap=self.rigid_lower_cap,
             rigid_upper_cap=self.rigid_upper_cap,
             protect_outside_in_topopt=self.protect_outside_in_topopt,
             rigid_stiffness_factor=self.rigid_stiffness_factor,
@@ -270,6 +272,7 @@ class FemStudyCreateRequest(BaseModel):
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
     section_band: SectionBandSchema | None = None
+    soft_springs: bool = False
 
     def to_domain(self) -> FemStudyConfig:
         return FemStudyConfig(
@@ -281,6 +284,7 @@ class FemStudyCreateRequest(BaseModel):
             element_type=self.element_type,
             solver_kind=self.solver_kind,
             section_band=self.section_band.to_domain() if self.section_band is not None else None,
+            soft_springs=self.soft_springs,
         )
 
 
@@ -390,6 +394,7 @@ class TopOptStudyCreateRequest(BaseModel):
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
     section_band: SectionBandSchema | None = None
+    soft_springs: bool = False
 
     target_volume_fraction: float = Field(ge=0.05, le=0.95)
     penalty: float = Field(default=3.0, ge=1.0)
@@ -415,6 +420,7 @@ class TopOptStudyCreateRequest(BaseModel):
             element_type=self.element_type,
             solver_kind=self.solver_kind,
             section_band=self.section_band.to_domain() if self.section_band is not None else None,
+            soft_springs=self.soft_springs,
         )
         return TopOptStudyConfig(
             fem_config=fem_config,

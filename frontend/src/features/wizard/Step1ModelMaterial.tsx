@@ -13,6 +13,7 @@ import type { ElementType, MeshQuality, UnitSystem } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -141,7 +142,10 @@ export function Step1ModelMaterial() {
       {/* 1. Drag & Drop Geometry */}
       <Card className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle>{t("uploadTitle")}</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle>{t("uploadTitle")}</CardTitle>
+            <HelpTip topic={t("unitSystem")} text={t("helpUnitSystem")} />
+          </div>
           <div className="w-32">
             <label htmlFor={unitSelectId} className="visually-hidden">
               {t("unitSystem")}
@@ -263,7 +267,10 @@ export function Step1ModelMaterial() {
       {/* 2. Scale-Invariant Mesh Quality Presets */}
       <Card className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <CardTitle>{t("meshQuality")}</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle>{t("meshQuality")}</CardTitle>
+            <HelpTip topic={t("meshQuality")} text={t("helpMeshQuality")} />
+          </div>
           <Badge variant="info">
             <Box className="h-3 w-3" aria-hidden="true" />
             <span>{preferredElement}</span>
@@ -298,9 +305,12 @@ export function Step1ModelMaterial() {
               )}
             </div>
             <div className="flex items-center justify-between">
-              <Label htmlFor={meshToggleId} className="mb-0">
-                {t("showMeshOverlay")}
-              </Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor={meshToggleId} className="mb-0">
+                  {t("showMeshOverlay")}
+                </Label>
+                <HelpTip topic={t("showMeshOverlay")} text={t("helpMeshOverlay")} />
+              </div>
               <Switch
                 id={meshToggleId}
                 checked={showMeshOverlay}
@@ -313,7 +323,10 @@ export function Step1ModelMaterial() {
 
       {/* 3. Material Cards */}
       <Card className="space-y-2">
-        <CardTitle>{t("materialTitle")}</CardTitle>
+        <div className="flex items-center gap-1">
+          <CardTitle>{t("materialTitle")}</CardTitle>
+          <HelpTip topic={t("materialTitle")} text={t("helpMaterial")} />
+        </div>
         <div className="grid grid-cols-1 gap-1.5">
           {(materialsQuery.data ?? []).map((mat) => {
             const active = mat.id === materialPresetId;

@@ -18,11 +18,15 @@ export function SimpleWizardSidebar() {
     activeJobId,
     setWizardStep,
   } = useWorkspaceStore();
-  const { supports, loadCases, bandSection, setPickIntent } = useStudyBuilderStore();
+  const { supports, loadCases, bandSection, softSprings, setPickIntent } =
+    useStudyBuilderStore();
 
   const stepDone: Record<WizardStep, boolean> = {
     1: Boolean(activeGeometryId && activeMeshId),
-    2: supports.length > 0 || (bandSection.enabled && bandSection.fixLowerCap),
+    2:
+      supports.length > 0 ||
+      (bandSection.enabled && bandSection.fixLowerCap) ||
+      softSprings,
     3: loadCases.some((lc) => lc.loads.length > 0),
     4: Boolean(activeJobId),
   };

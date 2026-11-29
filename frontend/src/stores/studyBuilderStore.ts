@@ -52,6 +52,7 @@ export interface BandSectionState {
   plane1Ratio: number;
   plane2Ratio: number;
   fixLowerCap: boolean;
+  rigidLowerCap: boolean;
   rigidUpperCap: boolean;
   protectOutsideInTopOpt: boolean;
 }
@@ -77,6 +78,7 @@ export function compileSectionBand(
     plane1_coord: p1,
     plane2_coord: p2,
     fix_lower_cap: band.fixLowerCap,
+    rigid_lower_cap: band.rigidLowerCap,
     rigid_upper_cap: band.rigidUpperCap,
     protect_outside_in_topopt: band.protectOutsideInTopOpt,
     rigid_stiffness_factor: 500.0,
@@ -90,6 +92,10 @@ export function inferTorsionAxis(
   bounds: BoundingBoxCorners | null | undefined,
   band: BandSectionState,
 ): TorsionAxisSpec | null {
+  const torqueCount = loadCases.reduce(
+    (acc, lc) => acc + lc.loads.filter((l) => l.kind === "torque").length,
+    0,
+  );
   for (const lc of loadCases) {
     for (const ld of lc.loads) {
       if (ld.kind !== "torque") continue;
@@ -102,8 +108,8 @@ export function inferTorsionAxis(
           ]
         : [0, 0, 0];
       const reg = regions.find((r) => r.id === ld.region_id);
-      let fallbackOrigin = meta?.centroid ?? boxCenter;
-      if (!meta && reg?.selector.kind === "bounding_box") {
+      let fallbackOrigin = torqueCount >= 2 || band.enabled ? boxCenter : meta?.centroid ?? boxCenter;
+      if (torqueCount < 2 && !band.enabled && !meta && reg?.selector.kind === "bounding_box") {
         fallbackOrigin = [
           0.5 * (reg.selector.min_corner[0] + reg.selector.max_corner[0]),
           0.5 * (reg.selector.min_corner[1] + reg.selector.max_corner[1]),
@@ -164,6 +170,7 @@ export interface StudyBuilderState {
   highlightedRegionId: string | null;
   selectedLoadRegionId: string | null;
   bandSection: BandSectionState;
+  softSprings: boolean;
 
   // TopOpt parameters
   targetVolumeFraction: number;
@@ -192,7 +199,9 @@ export interface StudyBuilderState {
   setHighlightedRegionId: (id: string | null) => void;
   setSelectedLoadRegionId: (id: string | null) => void;
   setBandSection: (patch: Partial<BandSectionState>) => void;
+  setSoftSprings: (enabled: boolean) => void;
   addUpperCapLoad: (bounds: BoundingBoxCorners) => string;
+  addOpposingCapTorques: (bounds: BoundingBoxCorners) => void;
 
   addFloodFillRegion: (
     name: string,
@@ -324,9 +333,11 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     plane1Ratio: 0.2,
     plane2Ratio: 0.8,
     fixLowerCap: true,
+    rigidLowerCap: false,
     rigidUpperCap: true,
     protectOutsideInTopOpt: true,
   },
+  softSprings: false,
 
   targetVolumeFraction: 0.5,
   penalty: 3.0,
@@ -399,6 +410,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
         },
       };
     }),
+  setSoftSprings: (softSprings) => set({ softSprings }),
 
   addUpperCapLoad: (bounds) => {
     const id = "band-upper-cap";
@@ -477,6 +489,118 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
       };
     });
     return id;
+  },
+
+  addOpposingCapTorques: (bounds) => {
+    set((s) => {
+      const axIdx =
+        s.bandSection.axis === "X" ? 0 : s.bandSection.axis === "Y" ? 1 : 2;
+      const lo = bounds.min_corner[axIdx];
+      const hi = bounds.max_corner[axIdx];
+      const span = Math.max(hi - lo, 1e-6);
+      const h1 = lo + s.bandSection.plane1Ratio * span;
+      const h2 = lo + s.bandSection.plane2Ratio * span;
+      const eps = 1e-4 * span;
+      const normal: [number, number, number] =
+        s.bandSection.axis === "X"
+          ? [1, 0, 0]
+          : s.bandSection.axis === "Y"
+            ? [0, 1, 0]
+            : [0, 0, 1];
+
+      const makeCap = (
+        id: string,
+        name: string,
+        isUpper: boolean,
+        flipped: boolean,
+      ): { reg: RegionWithColor; meta: PatchVisualMetadata; cfg: SimpleLoadConfig } => {
+        const minC: [number, number, number] = [
+          bounds.min_corner[0] - eps,
+          bounds.min_corner[1] - eps,
+          bounds.min_corner[2] - eps,
+        ];
+        const maxC: [number, number, number] = [
+          bounds.max_corner[0] + eps,
+          bounds.max_corner[1] + eps,
+          bounds.max_corner[2] + eps,
+        ];
+        if (isUpper) {
+          minC[axIdx] = h2 - eps;
+        } else {
+          maxC[axIdx] = h1 + eps;
+        }
+        const reg: RegionWithColor = {
+          id,
+          name,
+          color: "#a855f7",
+          selector: { kind: "bounding_box", min_corner: minC, max_corner: maxC },
+        };
+        const meta: PatchVisualMetadata = {
+          centroid: [
+            0.5 * (minC[0] + maxC[0]),
+            0.5 * (minC[1] + maxC[1]),
+            0.5 * (minC[2] + maxC[2]),
+          ],
+          averageNormal: normal,
+          area: Math.max(span * span * 0.25, 1),
+          radius: 0.4 * span,
+          triangleIndices: [],
+        };
+        const existing = s.simpleLoads[id];
+        const cfg: SimpleLoadConfig = {
+          regionId: id,
+          kind: "torque",
+          magnitude: existing?.magnitude ?? 10,
+          unit: existing?.kind === "torque" ? existing.unit : "Nm",
+          axis: "normal",
+          flipped,
+        };
+        return { reg, meta, cfg };
+      };
+
+      const upper = makeCap(
+        "band-upper-cap",
+        `Tapa superior (${s.bandSection.axis} >= Plano 2)`,
+        true,
+        false,
+      );
+      const lower = makeCap(
+        "band-lower-cap",
+        `Tapa inferior (${s.bandSection.axis} <= Plano 1)`,
+        false,
+        true,
+      );
+
+      let updatedCases = syncSimpleLoadInCases(s.loadCases, upper.cfg, upper.meta, s.unitSystem);
+      updatedCases = syncSimpleLoadInCases(updatedCases, lower.cfg, lower.meta, s.unitSystem);
+
+      const filteredRegions = s.regions.filter(
+        (r) => r.id !== upper.reg.id && r.id !== lower.reg.id,
+      );
+      return {
+        regions: [...filteredRegions, upper.reg, lower.reg],
+        patchMetadata: {
+          ...s.patchMetadata,
+          [upper.reg.id]: upper.meta,
+          [lower.reg.id]: lower.meta,
+        },
+        simpleLoads: {
+          ...s.simpleLoads,
+          [upper.reg.id]: upper.cfg,
+          [lower.reg.id]: lower.cfg,
+        },
+        loadCases: updatedCases,
+        softSprings: true,
+        bandSection: {
+          ...s.bandSection,
+          fixLowerCap: false,
+          rigidLowerCap: true,
+          rigidUpperCap: true,
+        },
+        selectedLoadRegionId: upper.reg.id,
+        highlightedRegionId: upper.reg.id,
+      };
+    });
   },
 
   addFloodFillRegion: (name, triangleIndices, patch) => {
@@ -822,8 +946,10 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
         plane1Ratio: 0.2,
         plane2Ratio: 0.8,
         fixLowerCap: true,
+        rigidLowerCap: false,
         rigidUpperCap: true,
         protectOutsideInTopOpt: true,
       },
+      softSprings: false,
     }),
 }));

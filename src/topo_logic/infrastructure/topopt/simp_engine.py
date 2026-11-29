@@ -23,7 +23,9 @@ from topo_logic.domain.study import FilterKind, OptimizerKind, SolverKind, TopOp
 from topo_logic.infrastructure.fem.boundary_conditions import (
     ResolvedRegion,
     assemble_load_vector,
+    build_rigid_body_basis,
     extract_dirichlet_dofs,
+    project_out_rigid_body_modes,
     resolve_regions,
     resolve_section_band_dirichlet,
 )
@@ -79,7 +81,7 @@ class SimpTopologyOptimizer:
             mesh,
             resolved_regions,
             fem_cfg.supports,
-            allow_underconstrained=bool(band and band.fix_lower_cap),
+            allow_underconstrained=bool(band and band.fix_lower_cap) or fem_cfg.soft_springs,
         )
         fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
             mesh, band, fixed_dofs, prescribed_vals
@@ -93,11 +95,15 @@ class SimpTopologyOptimizer:
         fixed_mask = np.zeros(ndof, dtype=bool)
         fixed_mask[fixed_dofs] = True
         free_dofs = np.flatnonzero(~fixed_mask).astype(np.int32)
+        apply_soft_springs = bool(fem_cfg.soft_springs and len(fixed_dofs) < 6)
+        q_basis = build_rigid_body_basis(mesh.nodes) if apply_soft_springs else None
 
         f_free_list: list[NDArray[np.float64]] = []
         weights: list[float] = []
         for lc in fem_cfg.load_cases:
             f_ext = assemble_load_vector(mesh, resolved_regions, lc)
+            if q_basis is not None:
+                f_ext = project_out_rigid_body_modes(f_ext, q_basis)
             f_free_list.append(f_ext[free_dofs])
             weights.append(lc.weight)
 
@@ -206,6 +212,12 @@ class SimpTopologyOptimizer:
         rows_k = np.repeat(edof, 24, axis=1).ravel()
         cols_k = np.tile(edof, (1, 24)).ravel()
         k0_flat = k0.ravel()
+        soft_spring_diag: sp.csc_matrix | None = None
+        if apply_soft_springs:
+            k_soft = max(1e-12, 1e-6 * float(np.mean(np.diag(k0))))
+            soft_spring_diag = sp.diags(
+                np.full(len(free_dofs), k_soft, dtype=np.float64), format="csc"
+            ).tocsc()
 
         for it in range(1, study.max_iterations + 1):
             if cancellation_token.is_cancelled():
@@ -229,6 +241,8 @@ class SimpTopologyOptimizer:
             vals_k = (stiffness_scale[:, None] * k0_flat[None, :]).ravel()
             k_global = sp.coo_matrix((vals_k, (rows_k, cols_k)), shape=(ndof, ndof)).tocsc()
             k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
+            if soft_spring_diag is not None:
+                k_ff = (k_ff + soft_spring_diag).tocsc()
 
             solve_free_rhs, u_free_list = _solve_and_reuse_factorization(
                 k_ff=k_ff,
@@ -246,6 +260,8 @@ class SimpTopologyOptimizer:
             for w_lc, u_free in zip(weights, u_free_list, strict=True):
                 u_global = np.zeros(ndof, dtype=np.float64)
                 u_global[free_dofs] = u_free
+                if q_basis is not None:
+                    u_global = project_out_rigid_body_modes(u_global, q_basis)
                 u_global_list.append(u_global)
 
                 u_elem = u_global[edof]

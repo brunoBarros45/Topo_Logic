@@ -6,6 +6,7 @@ import type { AxisConvention, UnitSystem } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -72,7 +73,10 @@ export function GeometryPanel() {
 
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <Label htmlFor={unitId}>{t("unitSystem")}</Label>
+          <div className="flex items-center gap-1 mb-0.5">
+            <Label htmlFor={unitId} className="mb-0">{t("unitSystem")}</Label>
+            <HelpTip topic={t("unitSystem")} text={t("helpUnitSystem")} />
+          </div>
           <NativeSelect
             id={unitId}
             value={unitSystem}
@@ -97,9 +101,12 @@ export function GeometryPanel() {
       </div>
 
       <div className="flex items-center justify-between">
-        <Label htmlFor={repairId} className="mb-0">
-          {t("autoRepair")}
-        </Label>
+        <div className="flex items-center gap-1">
+          <Label htmlFor={repairId} className="mb-0">
+            {t("autoRepair")}
+          </Label>
+          <HelpTip topic={t("autoRepair")} text={t("helpAutoRepair")} />
+        </div>
         <Switch id={repairId} checked={autoRepair} onCheckedChange={setAutoRepair} />
       </div>
 

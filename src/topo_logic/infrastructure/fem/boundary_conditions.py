@@ -250,6 +250,44 @@ def resolve_section_band_dirichlet(
     return sorted_dofs, prescribed
 
 
+def build_rigid_body_basis(nodes: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Build an orthonormal (3*N, k<=6) basis of 3D rigid-body translations and rotations."""
+    n_nodes = len(nodes)
+    if n_nodes == 0:
+        return np.empty((0, 0), dtype=np.float64)
+
+    center = np.mean(nodes, axis=0)
+    rel = nodes - center[None, :]
+    raw = np.zeros((3 * n_nodes, 6), dtype=np.float64)
+    raw[0::3, 0] = 1.0
+    raw[1::3, 1] = 1.0
+    raw[2::3, 2] = 1.0
+
+    # Rotations about centroid: e_x x r = [0,-rz,ry], e_y x r = [rz,0,-rx], e_z x r = [-ry,rx,0]
+    raw[1::3, 3] = -rel[:, 2]
+    raw[2::3, 3] = rel[:, 1]
+    raw[0::3, 4] = rel[:, 2]
+    raw[2::3, 4] = -rel[:, 0]
+    raw[0::3, 5] = -rel[:, 1]
+    raw[1::3, 5] = rel[:, 0]
+
+    q_mat, r_mat = np.linalg.qr(raw, mode="reduced")
+    diag_r = np.abs(np.diag(r_mat))
+    thresh = 1e-12 * max(float(np.max(diag_r)), 1.0)
+    keep = diag_r > thresh
+    return np.asarray(q_mat[:, keep], dtype=np.float64)
+
+
+def project_out_rigid_body_modes(
+    vec: NDArray[np.float64],
+    q_basis: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Remove rigid-body net force/moment or drift components orthogonal to q_basis."""
+    if q_basis.shape[1] == 0:
+        return vec.copy()
+    return np.asarray(vec - q_basis @ (q_basis.T @ vec), dtype=np.float64)
+
+
 def assemble_load_vector(
     mesh: VolumeMeshData,
     resolved_regions: dict[str, ResolvedRegion],

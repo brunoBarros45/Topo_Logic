@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
+import { HelpTip } from "@/components/ui/help-tip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   buildTriangleAdjacency,
   computePatchSummary,
@@ -29,7 +31,11 @@ function wrapWithQuery(children: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </QueryClientProvider>
+  );
 }
 
 describe("Unit Conversions & Intuitive Load Compilation", () => {
@@ -177,10 +183,15 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(afterChange.activeJobId).toBeNull();
   });
 
-  it("defaults to real 1x deformation, reconstructed GLB TopOpt view, and splits sharp CAD crease normals", () => {
+  it("defaults to real 1x deformation, wireframe off, reconstructed GLB TopOpt view, and splits CAD crease normals", () => {
     const ppState = usePostProcessStore.getState();
     expect(ppState.deformMode).toBe("real");
+    expect(ppState.showGhostWireframe).toBe(false);
     expect(ppState.topOptViewMode).toBe("reconstructed_glb");
+
+    ppState.setShowGhostWireframe(true);
+    expect(usePostProcessStore.getState().showGhostWireframe).toBe(true);
+    usePostProcessStore.getState().setShowGhostWireframe(false);
 
     const indexedBox = new THREE.BoxGeometry(10, 10, 10);
     const creased = applyCadCreaseNormals(indexedBox, 35);
@@ -228,9 +239,67 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
       plane1_coord: 10,
       plane2_coord: 30,
       fix_lower_cap: true,
+      rigid_lower_cap: false,
       rigid_upper_cap: true,
       protect_outside_in_topopt: true,
       rigid_stiffness_factor: 500,
     });
+  });
+
+  it("opens HelpTip on immediate click, closes on Escape, and respects 3000ms hover delay", async () => {
+    vi.useFakeTimers();
+    render(
+      <TooltipProvider>
+        <HelpTip topic="Proteger tapas" text="Explicación detallada de prueba" />
+      </TooltipProvider>,
+    );
+    const btn = screen.getByRole("button", { name: /Ayuda: Proteger tapas/i });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    // Hover waits 3000ms before opening
+    fireEvent.mouseEnter(btn);
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    // Clicking toggles immediately without waiting 3s
+    fireEvent.click(btn);
+    expect(screen.getAllByText(/Explicación detallada de prueba/i).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("creates opposing cap torques for Estrujar mode and twists ends oppositely via Rodrigues warp", () => {
+    const store = useStudyBuilderStore.getState();
+    store.setBandSection({ enabled: true, axis: "Z", plane1Ratio: 0.2, plane2Ratio: 0.8 });
+    store.addOpposingCapTorques({ min_corner: [-5, -5, 0], max_corner: [5, 5, 40] });
+
+    const next = useStudyBuilderStore.getState();
+    expect(next.softSprings).toBe(true);
+    expect(next.bandSection.fixLowerCap).toBe(false);
+    expect(next.bandSection.rigidLowerCap).toBe(true);
+    expect(next.bandSection.rigidUpperCap).toBe(true);
+    expect(next.loadCases[0].loads.length).toBe(2);
+
+    const axes = next.loadCases[0].loads.map((ld) => (ld.kind === "torque" ? ld.axis : null));
+    expect(axes).toEqual([
+      [0, 0, 1],
+      [-0, -0, -1],
+    ]);
+
+    // Counter-torsion displacement warp: top twists +30 deg, bottom twists -30 deg, preserving radius
+    const r = 10;
+    const th = Math.PI / 6;
+    const base = new Float32Array([r, 0, 20, r, 0, -20]);
+    const disp = new Float32Array([0, r * th, 0, 0, -r * th, 0]);
+    const out = new Float32Array(6);
+    applyDisplacementWarp(base, disp, out, 1, { origin: [0, 0, 0], axis: [0, 0, 1] });
+    expect(Math.hypot(out[0], out[1])).toBeCloseTo(r, 4);
+    expect(Math.hypot(out[3], out[4])).toBeCloseTo(r, 4);
+    expect(out[1]).toBeGreaterThan(0);
+    expect(out[4]).toBeLessThan(0);
   });
 });

@@ -12,6 +12,7 @@ import {
   useTopOptSummaryQuery,
 } from "@/api/queries";
 import { Button } from "@/components/ui/button";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
@@ -399,9 +400,12 @@ export function ViewportHost() {
 
                 {pp.activeTorsionAxis !== null && (
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="pp-rot-warp" className="mb-0">
-                      {t("rotationalWarpLabel")}
-                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor="pp-rot-warp" className="mb-0">
+                        {t("rotationalWarpLabel")}
+                      </Label>
+                      <HelpTip topic={t("rotationalWarpLabel")} text={t("helpRotationalWarp")} />
+                    </div>
                     <Switch
                       id="pp-rot-warp"
                       checked={pp.rotationalWarpEnabled}
@@ -411,9 +415,12 @@ export function ViewportHost() {
                 )}
 
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="pp-ghost" className="mb-0">
-                    {t("ghostWireframe")}
-                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor="pp-ghost" className="mb-0">
+                      {t("ghostWireframe")}
+                    </Label>
+                    <HelpTip topic={t("ghostWireframe")} text={t("helpGhostWireframe")} />
+                  </div>
                   <Switch
                     id="pp-ghost"
                     checked={pp.showGhostWireframe}
@@ -426,7 +433,10 @@ export function ViewportHost() {
             {isTopOptCompleted && (
               <>
                 <div>
-                  <Label htmlFor="topopt-vmode">TopOpt View</Label>
+                  <div className="flex items-center gap-1 mb-0.5">
+                    <Label htmlFor="topopt-vmode" className="mb-0">TopOpt View</Label>
+                    <HelpTip topic="TopOpt View" text={t("helpTopOptViewMode")} />
+                  </div>
                   <NativeSelect
                     id="topopt-vmode"
                     value={pp.topOptViewMode}
@@ -440,7 +450,10 @@ export function ViewportHost() {
                 {pp.topOptViewMode === "vti_isosurface" && (
                   <div>
                     <div className="flex justify-between mb-0.5">
-                      <span>{t("densityThreshold")}:</span>
+                      <span className="flex items-center gap-1">
+                        <span>{t("densityThreshold")}:</span>
+                        <HelpTip topic={t("densityThreshold")} text={t("helpDensityThreshold")} />
+                      </span>
                       <span className="font-mono-tech">{pp.densityThreshold.toFixed(2)}</span>
                     </div>
                     <Slider
@@ -471,7 +484,10 @@ export function ViewportHost() {
 
             <div className="border-t border-[var(--border-subtle)] pt-2 space-y-1.5">
               <div className="flex items-center justify-between font-medium text-[var(--text-muted)]">
-                <span>{t("clipPlanes")}</span>
+                <span className="flex items-center gap-1">
+                  <span>{t("clipPlanes")}</span>
+                  <HelpTip topic={t("clipPlanes")} text={t("helpClipPlanes")} />
+                </span>
                 <Button
                   variant="ghost"
                   size="icon"

@@ -584,3 +584,218 @@ def test_topopt_section_band_protects_outside_caps_as_solid() -> None:
         densities = np.asarray(zf["densities_phys"], dtype=np.float64)
     assert np.all(densities[outside] >= 0.99)
     assert float(np.mean(densities[~outside])) < 0.70
+
+
+def test_fem_soft_springs_counter_torsion_twists_both_ends_oppositely() -> None:
+    """Free-body soft_springs + opposing end torques twist +Z and -Z in opposite directions."""
+    from topo_logic.domain import (
+        BandAxis,
+        BoundaryRegion,
+        FemStudyConfig,
+        IsotropicMaterial,
+        LoadCase,
+        PlaneSelector,
+        SectionBandConfig,
+        SolverKind,
+        TorqueLoad,
+        UnitSystem,
+    )
+    from topo_logic.infrastructure.fem import StaticFemSolver
+
+    cyl = trimesh.creation.cylinder(radius=6.0, height=24.0, sections=24)
+    cyl.apply_translation((0.0, 0.0, 12.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cyl),
+        geometry_id="geom-wring",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Aluminum",
+        youngs_modulus=69_000.0,
+        poissons_ratio=0.33,
+        yield_strength=276.0,
+        density=2.7e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    band = SectionBandConfig(
+        axis=BandAxis.Z,
+        plane1_coord=4.0,
+        plane2_coord=20.0,
+        fix_lower_cap=False,
+        rigid_lower_cap=True,
+        rigid_upper_cap=True,
+    )
+    study = FemStudyConfig(
+        geometry_id="geom-wring",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="top-cap",
+                name="Top",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 24.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+            BoundaryRegion(
+                id="bot-cap",
+                name="Bot",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+        ),
+        supports=(),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Counter Torsion",
+                loads=(
+                    TorqueLoad(
+                        region_id="top-cap",
+                        torque_magnitude=10_000.0,
+                        axis=(0.0, 0.0, 1.0),
+                        origin=(0.0, 0.0, 12.0),
+                    ),
+                    TorqueLoad(
+                        region_id="bot-cap",
+                        torque_magnitude=-10_000.0,
+                        axis=(0.0, 0.0, 1.0),
+                        origin=(0.0, 0.0, 12.0),
+                    ),
+                ),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+        section_band=band,
+        soft_springs=True,
+    )
+    summary, bundle = StaticFemSolver().run_static_analysis(
+        job_id="job-wring-fem",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    lc = summary.load_case_results[0]
+    assert lc.equilibrium.is_balanced
+    assert lc.von_mises_stats.max_value > 0.0
+
+    mesh = deserialize_volume_mesh(mesh_payload)
+    with np.load(io.BytesIO(bundle), allow_pickle=False) as zf:
+        disp = np.asarray(zf["lc-1__displacement"], dtype=np.float64)
+    r_xy = np.hypot(mesh.nodes[:, 0], mesh.nodes[:, 1])
+    outer = r_xy > 3.5
+    top_nodes = (mesh.nodes[:, 2] >= 23.0) & outer
+    bot_nodes = (mesh.nodes[:, 2] <= 1.0) & outer
+    mid_nodes = (np.abs(mesh.nodes[:, 2] - 12.0) <= 1.2) & outer
+
+    # Tangential displacement u_theta = (-y * ux + x * uy) / r
+    u_theta = (-mesh.nodes[:, 1] * disp[:, 0] + mesh.nodes[:, 0] * disp[:, 1]) / np.maximum(
+        r_xy, 1e-6
+    )
+    mean_top_ut = float(np.mean(u_theta[top_nodes]))
+    mean_bot_ut = float(np.mean(u_theta[bot_nodes]))
+    mean_mid_ut = float(np.mean(u_theta[mid_nodes]))
+
+    assert mean_top_ut > 1e-4
+    assert mean_bot_ut < -1e-4
+    assert abs(mean_mid_ut) < 0.25 * mean_top_ut
+
+
+def test_topopt_soft_springs_counter_torsion_converges() -> None:
+    """SIMP TopOpt runs cleanly with soft_springs=True (no fixed support) and protects both caps."""
+    from topo_logic.domain import (
+        BandAxis,
+        BoundaryRegion,
+        FilterKind,
+        OptimizerKind,
+        PlaneSelector,
+        SectionBandConfig,
+        TopOptStudyConfig,
+        TorqueLoad,
+    )
+    from topo_logic.infrastructure.topopt import SimpTopologyOptimizer
+
+    cyl = trimesh.creation.cylinder(radius=6.0, height=24.0, sections=20)
+    cyl.apply_translation((0.0, 0.0, 12.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cyl),
+        geometry_id="geom-wring-topopt",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    band = SectionBandConfig(
+        axis=BandAxis.Z,
+        plane1_coord=5.0,
+        plane2_coord=19.0,
+        fix_lower_cap=False,
+        rigid_lower_cap=True,
+        rigid_upper_cap=True,
+        protect_outside_in_topopt=True,
+    )
+    fem_cfg = FemStudyConfig(
+        geometry_id="geom-wring-topopt",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="top-cap",
+                name="Top",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 24.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+            BoundaryRegion(
+                id="bot-cap",
+                name="Bot",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+        ),
+        supports=(),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Counter Torsion",
+                loads=(
+                    TorqueLoad(region_id="top-cap", torque_magnitude=8000.0, axis=(0.0, 0.0, 1.0)),
+                    TorqueLoad(region_id="bot-cap", torque_magnitude=-8000.0, axis=(0.0, 0.0, 1.0)),
+                ),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+        section_band=band,
+        soft_springs=True,
+    )
+    study = TopOptStudyConfig(
+        fem_config=fem_cfg,
+        target_volume_fraction=0.5,
+        filter_kind=FilterKind.CONE_DENSITY,
+        optimizer_kind=OptimizerKind.OC,
+        max_iterations=6,
+    )
+    _, density_payload = SimpTopologyOptimizer().run_optimization(
+        job_id="job-wring-topopt",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_iteration=lambda _ev: None,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+    centers_z = mesh.nodes[mesh.elements, 2].mean(axis=1)
+    outside = (centers_z <= 5.0) | (centers_z >= 19.0)
+    with np.load(io.BytesIO(density_payload), allow_pickle=False) as zf:
+        densities = np.asarray(zf["densities_phys"], dtype=np.float64)
+    assert np.all(densities[outside] >= 0.99)
+    assert float(np.mean(densities[~outside])) < 0.80
+
