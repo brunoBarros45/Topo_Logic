@@ -128,10 +128,96 @@ export const TRANSLATIONS = {
     bandPlane1: "Plano 1 (Base fija)",
     bandPlane2: "Plano 2 (Cabezal carga)",
     bandApplyUpperLoad: "Aplicar fuerza/torque en tapa superior (arriba del Plano 2)",
+    bandApplyOpposingTorques: "Aplicar torsión opuesta (+T / −T) en ambas tapas",
+    bandModeFixed: "Base fija",
+    bandModeWring: "Estrujar (2 extremos)",
+    rigidLowerCapLabel: "Cabezal rígido inferior (FEM)",
+    wringModeTitle: "Modo Estrujar / Libre (sin cara fija)",
+    wringModeHint:
+      "Permite rotar o empujar dos extremos en sentidos opuestos sin fijar ninguna cara (usa resortes suaves de estabilización). Requiere al menos 2 fuerzas/torques aplicados.",
+    wringNeedsTwoLoads:
+      "• En Modo Estrujar necesitás al menos 2 cargas o torques opuestos (Paso 3)",
+    showWireframeMesh: "Mostrar malla original (wireframe)",
     emptyViewportHint:
       "Sin pieza cargada — subí un archivo .STL, .OBJ, .PLY o .STEP desde el panel izquierdo",
     noActiveResults:
       "Sin resultados en esta sesión. Ejecutá un cálculo para ver los resultados aquí.",
+    helpUnitSystem:
+      "Define en qué unidades están dibujadas las coordenadas del STL/STEP (milímetros o metros) y cómo se expresan las tensiones (MPa o Pa).",
+    helpMeshQuality:
+      "Controla cuántos elementos finitos se crean en el volumen: Baja calcula más rápido; Alta y Fina capturan mejor detalles pequeños pero tardan más.",
+    helpMeshOverlay:
+      "Dibuja las aristas de la malla volumétrica (tetraedros o vóxeles) encima de la pieza en la vista de preparación.",
+    helpMaterial:
+      "Define rigidez (módulo de Young), coeficiente de Poisson, límite elástico para calcular el factor de seguridad y densidad para el peso.",
+    helpAutoRepair:
+      "Cierra pequeños huecos, fusiona vértices duplicados y corrige normales invertidas al importar el archivo 3D.",
+    helpElementType:
+      "H8 usa vóxeles hexaédricos (obligatorio para TopOpt). C3D10/C3D4 usan tetraedros conformales con Gmsh, ideales para geometrías curvas.",
+    helpBandSection:
+      "Corta la pieza con 2 planos paralelos para aislar la zona donde querés concentrar la deformación o la optimización topológica.",
+    helpBandMode:
+      "Base fija inmoviliza todo debajo del Plano 1 y carga arriba del Plano 2. Estrujar deja ambos extremos libres y rígidos para torcerlos en sentidos opuestos.",
+    helpBandAxis:
+      "Eje perpendicular a ambos planos de corte (X, Y o Z).",
+    helpBandPlane1:
+      "Posición del primer plano de corte a lo largo del eje elegido.",
+    helpBandPlane2:
+      "Posición del segundo plano de corte. La región activa queda entre Plano 1 y Plano 2.",
+    helpBandFixLower:
+      "Empotra todos los nodos por debajo del Plano 1 (desplazamiento = 0). Desactivalo si querés usar Modo Estrujar.",
+    helpBandRigidLower:
+      "Multiplica por 500× la rigidez del material por debajo del Plano 1 para que toda la tapa inferior gire o se mueva en bloque.",
+    helpBandRigidUpper:
+      "Multiplica por 500× la rigidez del material por encima del Plano 2 para repartir la torsión o fuerza uniformemente sin aplastar ni expandir la tapa.",
+    helpBandProtectTopOpt:
+      "Mantiene sólidas (100% material) las zonas por debajo del Plano 1 y por encima del Plano 2 durante la optimización topológica, para que solo se quite peso en la franja central sin destruir los extremos de sujeción o carga.",
+    helpFixedFaces:
+      "Caras que quedan completamente inmovilizadas (como atornilladas o soldadas a una base) durante el análisis.",
+    helpWringMode:
+      "Estabiliza piezas sin cara fija mediante resortes suaves e Inertia Relief: el centro queda quieto mientras aplicás fuerzas o torques opuestos en dos extremos (por ej. estrujar un eje).",
+    helpLoadType:
+      "Compresión empuja hacia adentro de la cara; Tracción tira hacia afuera; Corte aplica fuerza tangencial; Torque gira la cara alrededor del eje.",
+    helpLoadAxis:
+      "Dirección de la fuerza o eje alrededor del cual gira el torque.",
+    helpLoadFlip:
+      "Invierte 180° el sentido de la fuerza o cambia el giro del torque (horario ↔ antihorario).",
+    helpOpposingTorques:
+      "Aplica automáticamente +10 N·m en la tapa superior (arriba del Plano 2) y −10 N·m en la tapa inferior (debajo del Plano 1) para estrujar la franja.",
+    helpCalcFem:
+      "Resuelve las ecuaciones de elasticidad lineal 3D para calcular tensiones Von Mises, desplazamientos y factor de seguridad.",
+    helpTargetVolume:
+      "Porcentaje de material respecto al volumen activo que querés conservar luego de aliviar peso en la optimización topológica.",
+    helpCalcTopOpt:
+      "Redistribuye el material mediante el algoritmo SIMP buscando la máxima rigidez posible con el porcentaje de peso elegido.",
+    helpShowDeform:
+      "Mueve la malla resultante según los desplazamientos calculados para visualizar cómo se flexiona o retuerce la pieza.",
+    helpGhostWireframe:
+      "Superpone la malla original sin deformar en líneas finas semitransparentes para comparar cuánto se movió cada zona. Desactivalo para ver solo el mapa de colores limpio.",
+    helpExaggerateDeform:
+      "En piezas metálicas rígidas la deformación real (1×) suele ser sub-milimétrica e imperceptible; activalo para amplificar el movimiento visualmente sin cambiar las tensiones calculadas.",
+    helpRotationalWarp:
+      "Aplica rotación finita de Rodrigues alrededor del eje de torsión para evitar el efecto cono artificial que produce la linealización en giros grandes.",
+    helpAnimateDeform:
+      "Anima cíclicamente la pieza desde su forma original hasta la deformada para distinguir la dirección del movimiento.",
+    helpValidateOptimizedFem:
+      "Reconstruye la pieza optimizada como sólido 3D, vuelve a mallarla y ejecuta un análisis FEM completo para verificar su resistencia real.",
+    helpSolverKind:
+      "Auto usa LU directo en mallas chicas (<4500 GDL) y PCG precondicionado con PyAMG en mallas más grandes.",
+    helpOptimizerKind:
+      "OC es muy rápido para rigidez pura con límite de volumen; MMA permite además limitar la tensión máxima Von Mises (P-norma).",
+    helpFilterKind:
+      "Evita patrones tablero de ajedrez. Cono + Heaviside genera bordes más nítidos 0/1 cercanos al sólido final.",
+    helpStressConstraint:
+      "Activa una restricción agregada (P-norma) en MMA para intentar mantener la tensión Von Mises por debajo del límite elegido.",
+    helpPassiveZones:
+      "Solid obliga a conservar material en esa región; Void obliga a dejarla vacía durante la optimización.",
+    helpClipPlanes:
+      "Cortan visualmente el modelo 3D a lo largo de X, Y o Z para inspeccionar tensiones o cavidades internas.",
+    helpTopOptViewMode:
+      "Voxel Isosurface muestra el campo continuo filtrado con VTK; Taubin Watertight CAD muestra la malla suavizada lista para exportar a STL.",
+    helpDensityThreshold:
+      "Umbral mínimo de densidad ρ (0.1 a 0.9) mostrado por Marching Cubes en la vista de vóxeles.",
   },
   en: {
     appName: "Topo_Logic",
@@ -259,10 +345,96 @@ export const TRANSLATIONS = {
     bandPlane1: "Plane 1 (Fixed base)",
     bandPlane2: "Plane 2 (Load head)",
     bandApplyUpperLoad: "Apply force/torque on upper cap (above Plane 2)",
+    bandApplyOpposingTorques: "Apply opposing torsion (+T / −T) on both caps",
+    bandModeFixed: "Fixed base",
+    bandModeWring: "Wring (Both ends)",
+    rigidLowerCapLabel: "Rigid lower cap (FEM)",
+    wringModeTitle: "Wring / Free-body Mode (no fixed face)",
+    wringModeHint:
+      "Allows twisting or pushing both ends in opposite directions without fixing a face (stabilized with soft springs). Requires at least 2 applied forces/torques.",
+    wringNeedsTwoLoads:
+      "• Wring Mode requires at least 2 opposing loads or torques (Step 3)",
+    showWireframeMesh: "Show original wireframe mesh",
     emptyViewportHint:
       "No part loaded — upload an .STL, .OBJ, .PLY, or .STEP file from the left panel",
     noActiveResults:
       "No active results in this session. Run a simulation to view results here.",
+    helpUnitSystem:
+      "Sets the length units of your imported geometry (mm or m) and output stress units (MPa or Pa).",
+    helpMeshQuality:
+      "Controls volumetric mesh density: Low solves fastest; High and Fine resolve thinner walls and curved details better.",
+    helpMeshOverlay:
+      "Overlays the 3D volumetric mesh edges over the part in the setup viewport.",
+    helpMaterial:
+      "Sets Young's modulus (stiffness), Poisson's ratio, yield strength for safety factors, and density for mass calculations.",
+    helpAutoRepair:
+      "Automatically fills minor holes, merges duplicate vertices, and fixes inverted normals upon import.",
+    helpElementType:
+      "H8 builds voxel hex elements (required for TopOpt). C3D10/C3D4 use Gmsh conformal tetrahedra for smooth curved geometry.",
+    helpBandSection:
+      "Slices the part with 2 parallel planes to isolate where deformation or topology optimization is concentrated.",
+    helpBandMode:
+      "Fixed base clamps everything below Plane 1 and loads above Plane 2. Wring keeps both ends free & rigid so they can twist oppositely.",
+    helpBandAxis:
+      "Coordinate axis perpendicular to both section planes (X, Y, or Z).",
+    helpBandPlane1:
+      "Position of the first cut plane along the selected axis.",
+    helpBandPlane2:
+      "Position of the second cut plane. The active band lies between Plane 1 and Plane 2.",
+    helpBandFixLower:
+      "Clamps all nodes below Plane 1 (zero displacement). Turn off for Wring mode.",
+    helpBandRigidLower:
+      "Scales stiffness by 500× below Plane 1 so the lower cap rotates or translates as a rigid block.",
+    helpBandRigidUpper:
+      "Scales stiffness by 500× above Plane 2 so torque or force is transmitted evenly without crushing or flaring the cap.",
+    helpBandProtectTopOpt:
+      "Keeps regions below Plane 1 and above Plane 2 100% solid during topology optimization, removing material only inside the middle band without eroding supports or load heads.",
+    helpFixedFaces:
+      "Faces constrained to zero displacement (bolted, welded, or clamped) during the analysis.",
+    helpWringMode:
+      "Stabilizes an unfixed part via soft grounding springs and rigid-body projection so opposing loads/torques twist or squeeze both ends symmetrically.",
+    helpLoadType:
+      "Compression pushes inward; Tension pulls outward; Shear applies tangential force; Torque twists about an axis.",
+    helpLoadAxis:
+      "Force direction or rotation axis for torque.",
+    helpLoadFlip:
+      "Reverses force direction by 180° or flips torque rotation sense (CW ↔ CCW).",
+    helpOpposingTorques:
+      "Applies +10 N·m on the upper cap (above Plane 2) and −10 N·m on the lower cap (below Plane 1) in one click.",
+    helpCalcFem:
+      "Solves 3D linear static elasticity to compute Von Mises stresses, displacements, and safety factors.",
+    helpTargetVolume:
+      "Target percentage of the active design volume to retain after weight optimization.",
+    helpCalcTopOpt:
+      "Runs 3D SIMP topology optimization to maximize stiffness for your target weight fraction.",
+    helpShowDeform:
+      "Deforms the 3D result mesh by the computed displacements to visualize bending or twisting.",
+    helpGhostWireframe:
+      "Overlays the undeformed wireframe mesh over the colored result. Keep off for a clean solid contour view.",
+    helpExaggerateDeform:
+      "Real 1× deformation on stiff metals is tiny; enable this to visually amplify motion without altering stress results.",
+    helpRotationalWarp:
+      "Applies exact Rodrigues rotation around the torsion axis to eliminate linear-FEM radial cone flaring under large twist.",
+    helpAnimateDeform:
+      "Smoothly oscillates between undeformed and deformed states to clarify motion direction.",
+    helpValidateOptimizedFem:
+      "Promotes the reconstructed TopOpt STL back into an active geometry, meshes it, and runs a fresh FEM strength check.",
+    helpSolverKind:
+      "Auto picks Direct LU on small systems (<4500 DOFs) and PyAMG-preconditioned PCG on larger meshes.",
+    helpOptimizerKind:
+      "OC is fast for compliance-only minimization; MMA also supports P-norm Von Mises stress constraints.",
+    helpFilterKind:
+      "Prevents checkerboarding. Cone + Heaviside yields crisper 0/1 structural boundaries.",
+    helpStressConstraint:
+      "Adds a relaxed P-norm Von Mises stress limit inside MMA optimization.",
+    helpPassiveZones:
+      "Solid keeps elements filled (100%); Void forces elements empty (keep-out) during TopOpt.",
+    helpClipPlanes:
+      "Slices the 3D result view along X, Y, or Z to inspect internal stress or geometry.",
+    helpTopOptViewMode:
+      "Voxel Isosurface renders the raw density field in VTK.js; Taubin Watertight CAD shows the smoothed printable solid.",
+    helpDensityThreshold:
+      "Minimum density cutoff ρ (0.1–0.9) displayed by Marching Cubes in voxel view.",
   },
 } as const;
 

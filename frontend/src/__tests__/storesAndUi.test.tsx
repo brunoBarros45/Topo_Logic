@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConvergenceDrawer } from "@/features/analytics/ConvergenceDrawer";
 import { ProjectSelector } from "@/features/projects/ProjectSelector";
 import { usePostProcessStore } from "@/stores/postProcessStore";
@@ -14,7 +15,11 @@ function wrapWithQuery(children: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </QueryClientProvider>
+  );
 }
 
 function assertNoHeavyBinaryBuffers(value: unknown, path = "state"): void {

@@ -12,6 +12,7 @@ import { useGeometriesQuery } from "@/api/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Input, Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import {
@@ -41,6 +42,7 @@ export function Step3AppliedLoads() {
     setHighlightedRegionId,
     setSelectedLoadRegionId,
     addUpperCapLoad,
+    addOpposingCapTorques,
     updateSimpleLoad,
     removeRegion,
   } = useStudyBuilderStore();
@@ -77,7 +79,10 @@ export function Step3AppliedLoads() {
   return (
     <Card className="space-y-3">
       <div className="flex items-center justify-between">
-        <CardTitle>{t("wizardStep3")}</CardTitle>
+        <div className="flex items-center gap-1">
+          <CardTitle>{t("wizardStep3")}</CardTitle>
+          <HelpTip topic={t("wizardStep3")} text={t("helpLoadType")} />
+        </div>
         <Badge variant={entries.length > 0 ? "warning" : "info"}>
           {entries.length}
         </Badge>
@@ -104,7 +109,27 @@ export function Step3AppliedLoads() {
         <span>{isPickingLoad ? "Tocá una cara en el 3D..." : t("pickLoadBtn")}</span>
       </Button>
 
-      {bandSection.enabled && activeGeometry && (
+      {bandSection.enabled && activeGeometry && !bandSection.fixLowerCap && (
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 border-purple-500/40 text-purple-300 hover:bg-purple-500/15 text-[11px]"
+            onClick={() => {
+              setViewportMode("setup");
+              setPickIntent(null);
+              addOpposingCapTorques(activeGeometry.diagnostics.bounds);
+            }}
+            data-testid="band-apply-opposing-torques-btn"
+          >
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="truncate">{t("bandApplyOpposingTorques")}</span>
+          </Button>
+          <HelpTip topic={t("bandApplyOpposingTorques")} text={t("helpOpposingTorques")} />
+        </div>
+      )}
+
+      {bandSection.enabled && activeGeometry && bandSection.fixLowerCap && (
         <Button
           variant="outline"
           size="sm"
@@ -233,7 +258,12 @@ export function Step3AppliedLoads() {
 
           <div className="grid grid-cols-2 gap-2 items-end">
             <div>
-              <Label htmlFor="simple-load-axis">{t("axisLabel")}</Label>
+              <div className="flex items-center gap-1 mb-0.5">
+                <Label htmlFor="simple-load-axis" className="mb-0">
+                  {t("axisLabel")}
+                </Label>
+                <HelpTip topic={t("axisLabel")} text={t("helpLoadAxis")} />
+              </div>
               <NativeSelect
                 id="simple-load-axis"
                 value={activeCfg.axis}
@@ -249,19 +279,23 @@ export function Step3AppliedLoads() {
                 <option value="z">Eje Z</option>
               </NativeSelect>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                updateSimpleLoad(activeCfg.regionId, {
-                  flipped: !activeCfg.flipped,
-                })
-              }
-              data-testid="flip-load-direction-btn"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t("flipDirection")}</span>
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={() =>
+                  updateSimpleLoad(activeCfg.regionId, {
+                    flipped: !activeCfg.flipped,
+                  })
+                }
+                data-testid="flip-load-direction-btn"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t("flipDirection")}</span>
+              </Button>
+              <HelpTip topic={t("flipDirection")} text={t("helpLoadFlip")} />
+            </div>
           </div>
         </div>
       )}

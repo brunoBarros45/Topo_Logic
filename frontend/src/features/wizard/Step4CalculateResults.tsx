@@ -27,6 +27,7 @@ import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -103,6 +104,7 @@ export function Step4CalculateResults() {
   }, [activeJobId, isCompleted, setViewportMode]);
 
   const deformSwId = useId();
+  const ghostSwId = useId();
   const exaggerateSwId = useId();
   const rotationalSwId = useId();
   const animSwId = useId();
@@ -111,8 +113,12 @@ export function Step4CalculateResults() {
     materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
 
   const hasGeometry = Boolean(activeGeometryId && activeMeshId);
-  const hasFixed = s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
-  const hasLoad = s.loadCases.some((lc) => lc.loads.length > 0);
+  const hasFixedClamp =
+    s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
+  const hasFixed = hasFixedClamp || s.softSprings;
+  const totalLoads = s.loadCases.reduce((acc, lc) => acc + lc.loads.length, 0);
+  const needsSecondWringLoad = s.softSprings && !hasFixedClamp && totalLoads < 2;
+  const hasLoad = totalLoads > 0 && !needsSecondWringLoad;
   const canSubmit = hasGeometry && hasFixed && hasLoad;
 
   const buildPayloadBase = (meshId: string, elementType: "H8" | "C3D4" | "C3D10") => ({
@@ -129,6 +135,7 @@ export function Step4CalculateResults() {
       s.bandSection,
       activeGeometry?.diagnostics.bounds ?? null,
     ),
+    soft_springs: s.softSprings,
   });
 
   const handleCalculateFem = async () => {
@@ -232,6 +239,7 @@ export function Step4CalculateResults() {
       element_type: validatedMesh.element_type,
       solver_kind: s.solverKind,
       section_band: compileSectionBand(s.bandSection, promoted.diagnostics.bounds),
+      soft_springs: s.softSprings,
     });
     autoSwitchedJobRef.current = null;
     setActiveJobId(femJob.id);
@@ -332,7 +340,7 @@ export function Step4CalculateResults() {
               • Falta elegir al menos 1 cara fija (Paso 2)
             </button>
           )}
-          {!hasLoad && (
+          {totalLoads === 0 && (
             <button
               type="button"
               onClick={() => setWizardStep(3)}
@@ -341,24 +349,39 @@ export function Step4CalculateResults() {
               • Falta aplicar una fuerza o torque (Paso 3)
             </button>
           )}
+          {needsSecondWringLoad && (
+            <button
+              type="button"
+              onClick={() => setWizardStep(3)}
+              className="block w-full text-left text-amber-300 underline cursor-pointer"
+            >
+              {t("wringNeedsTwoLoads")}
+            </button>
+          )}
         </Card>
       )}
 
       {/* Primary Action Card */}
       <Card className="space-y-2.5">
-        <Button
-          className="w-full h-9 text-xs"
-          disabled={!canSubmit || busy}
-          onClick={() => void handleCalculateFem()}
-          data-testid="wizard-run-fem-btn"
-        >
-          <Play className="h-4 w-4" aria-hidden="true" />
-          <span>{busy ? "Calculando..." : t("calcFemBtn")}</span>
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            className="flex-1 h-9 text-xs"
+            disabled={!canSubmit || busy}
+            onClick={() => void handleCalculateFem()}
+            data-testid="wizard-run-fem-btn"
+          >
+            <Play className="h-4 w-4" aria-hidden="true" />
+            <span>{busy ? "Calculando..." : t("calcFemBtn")}</span>
+          </Button>
+          <HelpTip topic={t("calcFemBtn")} text={t("helpCalcFem")} />
+        </div>
 
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span>Peso objetivo TopOpt:</span>
+            <span className="flex items-center gap-1">
+              <span>Peso objetivo TopOpt:</span>
+              <HelpTip topic={t("targetVolume")} text={t("helpTargetVolume")} />
+            </span>
             <span className="font-mono-tech font-semibold">
               {(s.targetVolumeFraction * 100).toFixed(0)}%
             </span>
@@ -371,17 +394,20 @@ export function Step4CalculateResults() {
             onValueChange={([v]) => s.setTopOptField("targetVolumeFraction", v)}
             aria-label={t("targetVolume")}
           />
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-full"
-            disabled={!canSubmit || busy}
-            onClick={() => void handleCalculateTopOpt()}
-            data-testid="wizard-run-topopt-btn"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-            <span>{t("calcTopOptBtn")}</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1"
+              disabled={!canSubmit || busy}
+              onClick={() => void handleCalculateTopOpt()}
+              data-testid="wizard-run-topopt-btn"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <span>{t("calcTopOptBtn")}</span>
+            </Button>
+            <HelpTip topic={t("calcTopOptBtn")} text={t("helpCalcTopOpt")} />
+          </div>
         </div>
 
         {activeError && (
@@ -485,9 +511,12 @@ export function Step4CalculateResults() {
 
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
             <div className="flex items-center justify-between">
-              <Label htmlFor={deformSwId} className="mb-0">
-                {t("showDeform")}
-              </Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor={deformSwId} className="mb-0">
+                  {t("showDeform")}
+                </Label>
+                <HelpTip topic={t("showDeform")} text={t("helpShowDeform")} />
+              </div>
               <Switch
                 id={deformSwId}
                 checked={pp.deformEnabled}
@@ -495,12 +524,30 @@ export function Step4CalculateResults() {
               />
             </div>
 
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <Label htmlFor={ghostSwId} className="mb-0">
+                  {t("showWireframeMesh")}
+                </Label>
+                <HelpTip topic={t("showWireframeMesh")} text={t("helpGhostWireframe")} />
+              </div>
+              <Switch
+                id={ghostSwId}
+                checked={pp.showGhostWireframe}
+                onCheckedChange={pp.setShowGhostWireframe}
+                data-testid="toggle-ghost-wireframe"
+              />
+            </div>
+
             {pp.deformEnabled && (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor={exaggerateSwId} className="mb-0">
-                    {t("exaggerateDeform")}
-                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor={exaggerateSwId} className="mb-0">
+                      {t("exaggerateDeform")}
+                    </Label>
+                    <HelpTip topic={t("exaggerateDeform")} text={t("helpExaggerateDeform")} />
+                  </div>
                   <Switch
                     id={exaggerateSwId}
                     checked={pp.deformMode === "auto"}
@@ -530,9 +577,12 @@ export function Step4CalculateResults() {
 
                 {pp.activeTorsionAxis !== null && (
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor={rotationalSwId} className="mb-0">
-                      {t("rotationalWarpLabel")}
-                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor={rotationalSwId} className="mb-0">
+                        {t("rotationalWarpLabel")}
+                      </Label>
+                      <HelpTip topic={t("rotationalWarpLabel")} text={t("helpRotationalWarp")} />
+                    </div>
                     <Switch
                       id={rotationalSwId}
                       checked={pp.rotationalWarpEnabled}
@@ -542,9 +592,12 @@ export function Step4CalculateResults() {
                 )}
 
                 <div className="flex items-center justify-between">
-                  <Label htmlFor={animSwId} className="mb-0">
-                    {t("animateDeform")}
-                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor={animSwId} className="mb-0">
+                      {t("animateDeform")}
+                    </Label>
+                    <HelpTip topic={t("animateDeform")} text={t("helpAnimateDeform")} />
+                  </div>
                   <Switch
                     id={animSwId}
                     checked={pp.animateDeform}
@@ -577,16 +630,22 @@ export function Step4CalculateResults() {
               (−{topoptSummary.data.weight_savings.mass_reduction_percent.toFixed(1)}%)
             </div>
           )}
-          <Button
-            size="sm"
-            className="w-full"
-            disabled={!canSubmit || busy}
-            onClick={() => void handlePromoteAndValidateFem()}
-            data-testid="validate-optimized-fem-btn"
-          >
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t("validateOptimizedFemBtn")}</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              className="flex-1"
+              disabled={!canSubmit || busy}
+              onClick={() => void handlePromoteAndValidateFem()}
+              data-testid="validate-optimized-fem-btn"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("validateOptimizedFemBtn")}</span>
+            </Button>
+            <HelpTip
+              topic={t("validateOptimizedFemBtn")}
+              text={t("helpValidateOptimizedFem")}
+            />
+          </div>
           <Button
             variant="secondary"
             size="sm"

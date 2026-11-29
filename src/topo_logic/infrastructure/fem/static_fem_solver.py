@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
+import scipy.sparse as sp
 from numpy.typing import NDArray
 
 from topo_logic.application.ports.execution import CancellationToken
@@ -14,7 +15,9 @@ from topo_logic.domain.study import FemStudyConfig
 from topo_logic.domain.units import UnitSystem
 from topo_logic.infrastructure.fem.boundary_conditions import (
     assemble_load_vector,
+    build_rigid_body_basis,
     extract_dirichlet_dofs,
+    project_out_rigid_body_modes,
     resolve_regions,
     resolve_section_band_dirichlet,
 )
@@ -53,7 +56,7 @@ class StaticFemSolver:
             mesh,
             resolved_regions,
             study.supports,
-            allow_underconstrained=has_band_clamp,
+            allow_underconstrained=has_band_clamp or study.soft_springs,
         )
         fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
             mesh, study.section_band, fixed_dofs, prescribed_vals
@@ -63,15 +66,24 @@ class StaticFemSolver:
         fixed_mask = np.zeros(ndof, dtype=bool)
         fixed_mask[fixed_dofs] = True
         free_dofs = np.flatnonzero(~fixed_mask).astype(np.int32)
+        apply_soft_springs = bool(study.soft_springs and len(fixed_dofs) < 6)
+        q_basis = build_rigid_body_basis(mesh.nodes) if apply_soft_springs else None
 
         element_scale: NDArray[np.float64] | None = None
-        if study.section_band is not None and study.section_band.rigid_upper_cap:
+        if study.section_band is not None and (
+            study.section_band.rigid_upper_cap or study.section_band.rigid_lower_cap
+        ):
             ax = {"X": 0, "Y": 1, "Z": 2}[study.section_band.axis.value]
             elem_centers = mesh.nodes[mesh.elements].mean(axis=1)
             element_scale = np.ones(len(mesh.elements), dtype=np.float64)
-            element_scale[elem_centers[:, ax] >= study.section_band.plane2_coord] = (
-                study.section_band.rigid_stiffness_factor
-            )
+            if study.section_band.rigid_upper_cap:
+                element_scale[elem_centers[:, ax] >= study.section_band.plane2_coord] = (
+                    study.section_band.rigid_stiffness_factor
+                )
+            if study.section_band.rigid_lower_cap:
+                element_scale[elem_centers[:, ax] <= study.section_band.plane1_coord] = (
+                    study.section_band.rigid_stiffness_factor
+                )
 
         if on_progress is not None:
             on_progress(0.40, "Assembling global stiffness matrix K...")
@@ -80,6 +92,16 @@ class StaticFemSolver:
         )
         k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
         k_fc = k_global[free_dofs, :][:, fixed_dofs].tocsc()
+
+        if apply_soft_springs:
+            diag_k = np.asarray(k_ff.diagonal(), dtype=np.float64)
+            pos_diag = diag_k[diag_k > 0.0]
+            k_soft = max(1e-12, 1e-6 * float(np.mean(pos_diag))) if len(pos_diag) > 0 else 1e-6
+            k_ff_solve = (
+                k_ff + sp.diags(np.full(len(free_dofs), k_soft, dtype=np.float64), format="csc")
+            ).tocsc()
+        else:
+            k_ff_solve = k_ff
 
         has_nonzero_prescribed = bool(np.any(prescribed_vals != 0.0))
         k_fc_uc = (
@@ -94,6 +116,8 @@ class StaticFemSolver:
             if cancellation_token.is_cancelled():
                 raise JobCancelledError("FEM job cancelled during load assembly.")
             f_ext = assemble_load_vector(mesh, resolved_regions, load_case)
+            if q_basis is not None:
+                f_ext = project_out_rigid_body_modes(f_ext, q_basis)
             f_ext_list.append(f_ext)
             rhs_list.append(f_ext[free_dofs] - k_fc_uc)
 
@@ -103,7 +127,7 @@ class StaticFemSolver:
         if on_progress is not None:
             on_progress(0.60, "Solving linear system K·u = f...")
         u_free_list = solve_reduced_systems(
-            k_ff, rhs_list, solver_kind=study.solver_kind
+            k_ff_solve, rhs_list, solver_kind=study.solver_kind
         )
 
         if on_progress is not None:
@@ -122,6 +146,8 @@ class StaticFemSolver:
             u_global = np.zeros(ndof, dtype=np.float64)
             u_global[free_dofs] = u_free_list[idx]
             u_global[fixed_dofs] = prescribed_vals
+            if q_basis is not None:
+                u_global = project_out_rigid_body_modes(u_global, q_basis)
 
             f_ext = f_ext_list[idx]
             compliance = float(np.dot(u_global, k_global @ u_global))
