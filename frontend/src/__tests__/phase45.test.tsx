@@ -135,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.0a0",
+              version: "0.6.1a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
