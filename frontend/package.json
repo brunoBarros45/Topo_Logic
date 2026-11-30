@@ -1,7 +1,7 @@
 {
   "name": "topo-logic-frontend",
   "private": true,
-  "version": "0.6.1-alpha",
+  "version": "0.6.2-alpha",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "scripts": {

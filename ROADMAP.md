@@ -100,15 +100,23 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - Expanded library (`ABS`, `ASA`, `Nylon PA12`, `PETG-CF`, `Tough Resin`, `Stainless 304`, `Aluminum 7075-T6`).
 - Transversely isotropic **FDM Orthotropic Material** model (layer orientation `X`/`Y`/`Z`, in-plane vs. inter-layer $E_\parallel / E_\perp$ and $\sigma_{z,\text{layer}}$) + optional per-region material assignment.
 
-### Phase 4.6.4 — Advanced Boundary Conditions, Symmetry, Gravity & Reusable Sets
+### Phase 4.6.4 — Advanced Boundary Conditions, Support Sets, Symmetry & Gravity
 - Additional supports in Simple & Advanced modes: **Roller / Sliding**, **Symmetry Plane ($u_n = 0$)**, **Pinned / Hinge**, and **Prescribed Displacement**, plus **edge and vertex picking**.
-- Volumetric **Gravity / Self-Weight** & linear acceleration loads, plus intuitive multi-loadcase management and load combinations across both UI modes.
+- Explicit **Support Sets** grouping constraints on faces/regions with **local support coordinate systems** and consistent handling of non-zero prescribed displacements.
+- Volumetric **Gravity / Self-Weight** & linear acceleration loads, plus intuitive multi-loadcase management and **load combinations** across both UI modes.
 - Named **Reusable Selection Sets** shared across FEM and TopOpt studies without re-picking in 3D.
 
-### Phase 4.6.5 — Deep Scientific Post-Processing, Synchronized Design Compare & `.topologic.zip`
-- Tensor/scalar fields: **Principal Stresses ($\sigma_1, \sigma_2, \sigma_3$)**, **Max Shear (Tresca)**, **Equivalent Strain ($\varepsilon_{\text{eq}}$)**, explicit **Gauss-point vs. nodal averaged stress** toggle, and per-support **Reaction Force & Moment** table.
-- **Path Plot (`A → B`)** and stress/strain **Histogram** in Recharts.
-- **Design Comparator (2+ in-session snapshots)** with synchronized split camera and **unified locked color scale**, explicit **`.topologic.zip`** save/load project bundle, and **Reproducible Technical Report (printable HTML/PDF + CSV)**.
+### Phase 4.6.5 — Deep Scientific Post-Processing, Structural Reactions, Synchronized Compare & `.topologic.zip`
+- **Tensor/Scalar Fields & Scientific Views**: **Principal Stresses ($\sigma_1, \sigma_2, \sigma_3$)**, **Max Shear (Tresca)**, **Equivalent Strain ($\varepsilon_{\text{eq}}$)**, explicit **Gauss-point vs. nodal averaged stress** toggle, **Path Plot (`A → B`)**, and stress/strain **Histogram** in Recharts.
+- **Structural Reaction Force & Moment Recovery**:
+  - Recover nodal reaction vectors at all restrained DOFs from the solved FEM system (including **prescribed displacements** and multiple boundary conditions).
+  - Compute translational reactions ($R_x, R_y, R_z$) and reaction moments ($M_x, M_y, M_z$), integrated per individual support, restrained face/region, and grouped support set, plus total resultants.
+  - Transform and display components in both **global and local support coordinate frames**.
+- **Reaction Results Table**: per-support and support-set table with full force/moment breakdown, resultants and units, **click-to-locate support in 3D**, and **CSV export**.
+- **Static Equilibrium Validation**: vector summation $\sum \mathbf{F}_{\text{ext}} + \sum \mathbf{R} = \mathbf{0}$ in $X, Y, Z$ and moment balance $\sum \mathbf{M}_0 = \mathbf{0}$ about a common reference origin; absolute & relative residuals; configurable tolerances with explicit **`Passed` / `Warning` / `Failed`** validation status and imbalance / BC inconsistency diagnostics.
+- **3D Reaction Visualization & Multi-Loadcase Support**: differentiated 3D glyphs for reaction forces and moments at supports, magnitude-proportional scaling, 3D click inspection, visibility toggle, cross-support comparison, and independent reaction results per `LoadCase` and load combination.
+- **Acceptance Criterion & Benchmarks (Reactions)**: recovered reactions must satisfy global force & moment equilibrium within documented tolerances, match analytical solutions (*Cantilever Beam*, *Simply Supported Beam*, *Axially Loaded Bar*, *Symmetric Plate*, *Multiple Loadcases*), and remain consistent under mesh refinement.
+- **Design Comparator & Packaging**: synchronized 2+ design split compare with **unified locked color scale**, explicit **`.topologic.zip`** save/load project bundle, and **Reproducible Technical Report (printable HTML/PDF + CSV)**.
 
 ### Phase 4.6.6 — Modal Analysis (Vibrations) & Linear Buckling Stability
 - **3D Modal Analysis ($\mathbf{K}\boldsymbol{\phi} = \omega^2\mathbf{M}\boldsymbol{\phi}$)**: consistent/lumped mass matrix assembly and Lanczos `eigsh` solver returning the first $N$ natural frequencies (Hz), participation factors, and 3D harmonic mode-shape animation.
@@ -131,7 +139,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - **Multi-Objective Pareto Explorer**: simultaneous trade-off discovery across **Mass (`g`)**, **Compliance / Stiffness**, **Max Displacement**, **Max Stress**, and **Estimated Cost (`$`)**, presenting an interactive **Pareto frontier** of non-dominated alternatives.
 
 ### Phase 4.6.10 — Formal V&V Benchmark Suite, Guided Templates & Batch CLI/API
-- **Independent Verification & Validation Suite (`tests/benchmarks/` + UI/CLI V&V Report)**: Kirsch plate with hole ($K_t = 3$), Lamé thick cylinder, Saint-Venant torsion, Euler column buckling, Euler-Bernoulli modal beam, FD sensitivity checks, and visible **`Verified` / `Experimental` maturity badges** per module.
+- **Independent Verification & Validation Suite (`tests/benchmarks/` + UI/CLI V&V Report)**: Kirsch plate with hole ($K_t = 3$), Lamé thick cylinder, Saint-Venant torsion, Euler column buckling, Euler-Bernoulli modal beam, **5 automated reaction & equilibrium benchmarks** (Cantilever, Simply Supported Beam, Axially Loaded Bar, Symmetric Plate, Multiple Loadcases), FD sensitivity checks, and visible **`Verified` / `Experimental` maturity badges** per module.
 - **Guided Engineering Templates** (3D-printed bracket, torsion shaft, slender column, bolted plate).
 - **Reproducible Batch Execution (`topo-logic batch` & REST/JSON)** for scripted studies without any AI layer.
 

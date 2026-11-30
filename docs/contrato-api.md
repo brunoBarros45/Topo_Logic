@@ -12,7 +12,7 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.6.1a0",
+      "version": "0.6.2a0",
       "execution_mode": "local_first",
       "supported_formats": ["obj", "ply", "step", "stl"],
       "gmsh_available": true,
