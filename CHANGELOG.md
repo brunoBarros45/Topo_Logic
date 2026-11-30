@@ -4,6 +4,11 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2-alpha] - 2026-11-30 — Structural Reactions & Equilibrium Validation Added to Phase 4.6 Plan
+
+### Added
+- **Phase 4.6 Roadmap Expansion (`ROADMAP.md` & `README.md`)**: Incorporated the 6-module **Structural Reaction Force & Moment Recovery (`Rx..Mz`, global/local frames, prescribed displacements), Reaction Results Table (3D locate & CSV export), Static Equilibrium Validation (`Passed` / `Warning` / `Failed` tolerances & diagnostics), 3D Reaction Force/Moment Glyphs, Multi-Support Sets & Load Combinations, and 5 Automated Reaction Benchmarks** (Cantilever, Simply Supported Beam, Axially Loaded Bar, Symmetric Plate, Multiple Loadcases) into Phases `4.6.4`, `4.6.5`, and `4.6.10`.
+
 ## [0.6.1-alpha] - 2026-11-29 — Phase 4.6 (10 Sub-Phases) Roadmap & README Update
 
 ### Added
