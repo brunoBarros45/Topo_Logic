@@ -226,13 +226,14 @@ export function extractPatchPositions(
 }
 
 /**
- * Computes patch centroid, area-weighted normal, bounding radius, and sampled surface markers
- * so selections on smooth CAD geometry project cleanly onto any FEM mesh (C3D10/C3D4/H8).
+ * Computes patch centroid, area-weighted normal, bounding radius, and uniformly distributed
+ * surface markers (including vertices and edge/interior subdivisions for large triangles)
+ * so selections on smooth CAD geometry project 100% cleanly onto any FEM mesh.
  */
 export function computePatchSummary(
   geometry: THREE.BufferGeometry,
   triangleIndices: readonly number[],
-  maxSamples = 160,
+  maxSamples = 1024,
 ): FacePatchSummary {
   const posAttr = geometry.getAttribute("position");
   if (!(posAttr instanceof THREE.BufferAttribute) || triangleIndices.length === 0) {
@@ -266,6 +267,12 @@ export function computePatchSummary(
 
   const triCenters: [number, number, number][] = [];
   const triNormals: [number, number, number][] = [];
+  const triVerts: [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ][] = [];
+  const triEdgeMax: number[] = [];
 
   for (let k = 0; k < triangleIndices.length; k++) {
     const t = triangleIndices[k];
@@ -286,6 +293,16 @@ export function computePatchSummary(
     const ty = (a.y + b.y + c.y) / 3;
     const tz = (a.z + b.z + c.z) / 3;
     triCenters.push([tx, ty, tz]);
+    triVerts.push([
+      [a.x, a.y, a.z],
+      [b.x, b.y, b.z],
+      [c.x, c.y, c.z],
+    ]);
+
+    const abLen = ab.length();
+    const acLen = ac.length();
+    const bcLen = b.distanceTo(c);
+    triEdgeMax.push(Math.max(abLen, acLen, bcLen));
 
     const invNorm = doubleArea > 1e-15 ? 1 / doubleArea : 0;
     const ux = invNorm > 0 ? cross.x * invNorm : 0;
@@ -300,7 +317,7 @@ export function computePatchSummary(
     nxSum += 0.5 * cross.x;
     nySum += 0.5 * cross.y;
     nzSum += 0.5 * cross.z;
-    edgeSum += ab.length() + ac.length() + b.distanceTo(c);
+    edgeSum += abLen + acLen + bcLen;
   }
 
   const centroid: [number, number, number] =
@@ -321,16 +338,77 @@ export function computePatchSummary(
   }
   const equivRadius = Math.max(maxR, Math.sqrt(Math.max(totalArea, 1e-12) / Math.PI));
 
-  const stride = Math.max(1, Math.floor(triCenters.length / maxSamples));
+  const targetSpacing = Math.max(
+    equivRadius * 0.06,
+    Math.sqrt(Math.max(totalArea, 1e-12) / Math.max(maxSamples, 1)) * 0.75,
+    1e-4,
+  );
+  const qScale = 1 / Math.max(equivRadius * 1e-3, 1e-6);
+  const seen = new Set<string>();
+  const candPoints: [number, number, number][] = [];
+  const candNormals: [number, number, number][] = [];
+
+  const pushCandidate = (pt: [number, number, number], nrm: [number, number, number]) => {
+    const key =
+      `${Math.round(pt[0] * qScale)},${Math.round(pt[1] * qScale)},${Math.round(pt[2] * qScale)}:` +
+      `${Math.round(nrm[0] * 10)},${Math.round(nrm[1] * 10)},${Math.round(nrm[2] * 10)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candPoints.push(pt);
+    candNormals.push(nrm);
+  };
+
+  for (let k = 0; k < triCenters.length; k++) {
+    const nrm = triNormals[k];
+    pushCandidate(triCenters[k], nrm);
+
+    const [va, vb, vc] = triVerts[k];
+    const subdiv = Math.min(8, Math.max(1, Math.ceil(triEdgeMax[k] / targetSpacing)));
+    for (let i = 0; i <= subdiv; i++) {
+      const u = i / subdiv;
+      for (let j = 0; j <= subdiv - i; j++) {
+        const v = j / subdiv;
+        const w = 1 - u - v;
+        pushCandidate(
+          [
+            u * va[0] + v * vb[0] + w * vc[0],
+            u * va[1] + v * vb[1] + w * vc[1],
+            u * va[2] + v * vb[2] + w * vc[2],
+          ],
+          nrm,
+        );
+      }
+    }
+  }
+
   const samplePoints: [number, number, number][] = [];
   const sampleNormals: [number, number, number][] = [];
-  for (let i = 0; i < triCenters.length && samplePoints.length < maxSamples; i += stride) {
-    samplePoints.push(triCenters[i]);
-    sampleNormals.push(triNormals[i]);
+  if (candPoints.length <= maxSamples) {
+    samplePoints.push(...candPoints);
+    sampleNormals.push(...candNormals);
+  } else {
+    const denom = Math.max(maxSamples - 1, 1);
+    for (let k = 0; k < maxSamples; k++) {
+      const idx = Math.min(
+        candPoints.length - 1,
+        Math.floor((k * (candPoints.length - 1)) / denom),
+      );
+      samplePoints.push(candPoints[idx]);
+      sampleNormals.push(candNormals[idx]);
+    }
   }
 
   const avgEdge = edgeSum / Math.max(3 * triCenters.length, 1);
-  const searchRadius = Math.max(avgEdge * 1.5, equivRadius * 0.12, 1e-4);
+  const sampleStep = Math.max(
+    targetSpacing,
+    Math.sqrt(Math.max(totalArea, 1e-12) / Math.max(samplePoints.length, 1)),
+  );
+  const searchRadius = Math.max(
+    sampleStep * 1.35,
+    avgEdge * 0.75,
+    equivRadius * 0.06,
+    1e-4,
+  );
 
   return {
     centroid,

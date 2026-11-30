@@ -98,7 +98,7 @@ describe("Scale-Invariant Flood-Fill & VTK Auto-Deformation", () => {
 
     const summary = computePatchSummary(nonIndexed, picked);
     expect(summary.area).toBeGreaterThan(0);
-    expect(summary.samplePoints.length).toBe(2);
+    expect(summary.samplePoints.length).toBeGreaterThan(2);
     expect(summary.searchRadius).toBeGreaterThan(0);
     microBox.dispose();
     nonIndexed.dispose();
@@ -135,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.5.0a0",
+              version: "0.6.0a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
@@ -408,5 +408,29 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(usePostProcessStore.getState().measurePoints.length).toBe(1);
     pp.setMeasureMode(false);
     pp.clearMeasurePoints();
+  });
+
+  it("samples large triangles with interior subdivisions and covers full 0..N-1 range on dense patches", () => {
+    // 1. Large 2-triangle rectangle 40x20 mm
+    const largeQuad = new THREE.PlaneGeometry(40, 20, 1, 1);
+    largeQuad.translate(20, 10, 0);
+    const largeSummary = computePatchSummary(largeQuad, [0, 1]);
+    const xsLarge = largeSummary.samplePoints.map((p) => p[0]);
+    const ysLarge = largeSummary.samplePoints.map((p) => p[1]);
+    expect(largeSummary.samplePoints.length).toBeGreaterThan(10);
+    expect(Math.min(...xsLarge)).toBeCloseTo(0, 4);
+    expect(Math.max(...xsLarge)).toBeCloseTo(40, 4);
+    expect(Math.min(...ysLarge)).toBeCloseTo(0, 4);
+    expect(Math.max(...ysLarge)).toBeCloseTo(20, 4);
+
+    // 2. Dense 400-triangle strip (> maxSamples=120): must cover full [0..100] X span, not stop early
+    const denseStrip = new THREE.PlaneGeometry(100, 10, 200, 1);
+    denseStrip.translate(50, 5, 0);
+    const triIndices = Array.from({ length: 400 }, (_, i) => i);
+    const denseSummary = computePatchSummary(denseStrip, triIndices, 120);
+    const xsDense = denseSummary.samplePoints.map((p) => p[0]);
+    expect(denseSummary.samplePoints.length).toBe(120);
+    expect(Math.min(...xsDense)).toBeLessThan(1.0);
+    expect(Math.max(...xsDense)).toBeGreaterThan(99.0);
   });
 });

@@ -903,3 +903,44 @@ def test_fem_pla_20_percent_infill_deforms_much_more_than_solid() -> None:
     assert u_infill > 20.0 * u_solid
 
 
+def test_surface_patch_selector_fixes_100_percent_of_planar_face_nodes_without_sidewall_leak() -> (
+    None
+):
+    """Coplanar SurfacePatchSelector fixes 100% of nodes on z=0 with zero sidewall leak."""
+    from topo_logic.domain import BoundaryRegion, SurfacePatchSelector
+    from topo_logic.infrastructure.fem.boundary_conditions import resolve_regions
+    from topo_logic.infrastructure.mesh.volume_mesh import deserialize_volume_mesh
+
+    box = trimesh.creation.box(extents=(40.0, 20.0, 10.0))
+    box.apply_translation((20.0, 10.0, 5.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-planar-100",
+        element_type=ElementType.H8,
+        target_element_size=2.5,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+
+    xs = np.linspace(0.0, 40.0, 17)
+    ys = np.linspace(0.0, 20.0, 9)
+    sample_pts = tuple((float(x), float(y), 0.0) for x in xs for y in ys)
+    sample_nrms = tuple((0.0, 0.0, -1.0) for _ in sample_pts)
+
+    reg = BoundaryRegion(
+        id="bottom",
+        name="Bottom",
+        selector=SurfacePatchSelector(
+            sample_points=sample_pts,
+            sample_normals=sample_nrms,
+            search_radius=3.5,
+        ),
+    )
+    resolved = resolve_regions(mesh, (reg,))["bottom"]
+    selected_nodes = set(resolved.node_indices.tolist())
+
+    expected_z0_nodes = set(np.flatnonzero(mesh.nodes[:, 2] < 1e-6).tolist())
+    assert len(expected_z0_nodes) > 0
+    assert expected_z0_nodes.issubset(selected_nodes)
+    assert np.all(mesh.nodes[resolved.node_indices, 2] < 1e-6)
+
+
