@@ -482,20 +482,27 @@ export function Step4CalculateResults() {
       {isFemCompleted && primaryLc && (
         <Card className="space-y-3" data-testid="wizard-fem-results-card">
           {safetyStatus && (
-            <div className="flex items-center justify-between">
-              <Badge variant={safetyStatus.variant}>
-                <safetyStatus.Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{safetyStatus.label}</span>
-              </Badge>
-              <span className="font-mono-tech text-xs font-semibold">
-                SF: {primaryLc.min_safety_factor.toFixed(2)}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <Badge variant={safetyStatus.variant}>
+                  <safetyStatus.Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{safetyStatus.label}</span>
+                </Badge>
+                <HelpTip topic={safetyStatus.label} text={t("helpSafetyStatus")} />
+              </div>
+              <div className="flex items-center gap-1 font-mono-tech text-xs font-semibold">
+                <span>SF: {primaryLc.min_safety_factor.toFixed(2)}</span>
+                <HelpTip topic="SF" text={t("helpSafetyFactor")} />
+              </div>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-2 text-[11px] rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2">
             <div>
-              <div className="text-[var(--text-muted)]">Tensión máx.</div>
+              <div className="flex items-center gap-1 text-[var(--text-muted)]">
+                <span>Tensión máx.</span>
+                <HelpTip topic="Tensión máx." text={t("helpMaxStress")} />
+              </div>
               <div className="font-mono-tech font-semibold text-xs">
                 {primaryLc.von_mises_stats.max_value.toFixed(1)}{" "}
                 {primaryLc.von_mises_stats.unit}
@@ -507,7 +514,10 @@ export function Step4CalculateResults() {
               )}
             </div>
             <div>
-              <div className="text-[var(--text-muted)]">Deformación máx.</div>
+              <div className="flex items-center gap-1 text-[var(--text-muted)]">
+                <span>Deformación máx.</span>
+                <HelpTip topic="Deformación máx." text={t("helpMaxDeform")} />
+              </div>
               <div className="font-mono-tech font-semibold text-xs">
                 {primaryLc.displacement_stats.max_value.toPrecision(3)}{" "}
                 {primaryLc.displacement_stats.unit}
@@ -529,11 +539,14 @@ export function Step4CalculateResults() {
               </div>
             )}
             {pp.deformedExtentSummary && (
-              <div className="col-span-2 border-t border-[var(--border-subtle)] pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
-                Medidas reales 1×: {pp.deformedExtentSummary.defSize[0].toFixed(2)} ×{" "}
-                {pp.deformedExtentSummary.defSize[1].toFixed(2)} ×{" "}
-                {pp.deformedExtentSummary.defSize[2].toFixed(2)}{" "}
-                {pp.deformedExtentSummary.unit}
+              <div className="col-span-2 flex items-center justify-between gap-1 border-t border-[var(--border-subtle)] pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
+                <span className="truncate">
+                  Medidas reales 1×: {pp.deformedExtentSummary.defSize[0].toFixed(2)} ×{" "}
+                  {pp.deformedExtentSummary.defSize[1].toFixed(2)} ×{" "}
+                  {pp.deformedExtentSummary.defSize[2].toFixed(2)}{" "}
+                  {pp.deformedExtentSummary.unit}
+                </span>
+                <HelpTip topic="Medidas reales 1×" text={t("helpDeformedDims")} />
               </div>
             )}
           </div>
@@ -541,9 +554,10 @@ export function Step4CalculateResults() {
           {isLargeDisplacement && (
             <div
               role="note"
-              className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200"
+              className="flex items-start justify-between gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200"
             >
-              {t("largeDisplacementWarn")}
+              <span>{t("largeDisplacementWarn")}</span>
+              <HelpTip topic="Deformación grande" text={t("helpLargeDisplacement")} />
             </div>
           )}
 
@@ -551,29 +565,36 @@ export function Step4CalculateResults() {
             <div
               role="note"
               data-testid="yield-exceeded-warn"
-              className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] leading-snug text-red-200"
+              className="flex items-start justify-between gap-1.5 rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] leading-snug text-red-200"
             >
-              {t("yieldExceededWarn")}
+              <span>{t("yieldExceededWarn")}</span>
+              <HelpTip topic="Límite superado" text={t("helpYieldExceeded")} />
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-1">
-            {(
-              [
-                ["von_mises", "Tensiones"],
-                ["displacement_magnitude", "Deformación"],
-                ["safety_factor", "Seguridad"],
-              ] as [ScalarFieldName, string][]
-            ).map(([field, label]) => (
-              <Button
-                key={field}
-                variant={pp.scalarField === field ? "default" : "secondary"}
-                size="sm"
-                onClick={() => pp.setScalarField(field)}
-              >
-                {label}
-              </Button>
-            ))}
+          <div className="space-y-1">
+            <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+              <span>{t("colorMapTitle")}</span>
+              <HelpTip topic={t("colorMapTitle")} text={t("helpColorMapFields")} />
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ["von_mises", "Tensiones"],
+                  ["displacement_magnitude", "Deformación"],
+                  ["safety_factor", "Seguridad"],
+                ] as [ScalarFieldName, string][]
+              ).map(([field, label]) => (
+                <Button
+                  key={field}
+                  variant={pp.scalarField === field ? "default" : "secondary"}
+                  size="sm"
+                  onClick={() => pp.setScalarField(field)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
           </div>
 
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">

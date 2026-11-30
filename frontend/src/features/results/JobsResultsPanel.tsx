@@ -8,6 +8,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { useT } from "@/i18n/useT";
 import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -97,19 +98,31 @@ export function JobsResultsPanel() {
               <div className="flex items-center justify-between font-sans font-semibold">
                 <span>{lc.load_case_id}</span>
                 {lc.equilibrium.is_balanced && (
-                  <Badge variant="success">
-                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                    {t("equilibriumBalanced")}
-                  </Badge>
+                  <div className="flex items-center gap-1">
+                    <Badge variant="success">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      {t("equilibriumBalanced")}
+                    </Badge>
+                    <HelpTip topic={t("equilibriumBalanced")} text={t("helpEquilibrium")} />
+                  </div>
                 )}
               </div>
-              <div>
-                σ_vM max: {lc.von_mises_stats.max_value.toFixed(2)} {lc.von_mises_stats.unit}
+              <div className="flex items-center justify-between gap-1">
+                <span>
+                  σ_vM max: {lc.von_mises_stats.max_value.toFixed(2)} {lc.von_mises_stats.unit}
+                </span>
+                <HelpTip topic="σ_vM max" text={t("helpMaxStress")} />
               </div>
-              <div>
-                |u| max: {lc.displacement_stats.max_value.toFixed(4)} {lc.displacement_stats.unit}
+              <div className="flex items-center justify-between gap-1">
+                <span>
+                  |u| max: {lc.displacement_stats.max_value.toFixed(4)} {lc.displacement_stats.unit}
+                </span>
+                <HelpTip topic="|u| max" text={t("helpMaxDeform")} />
               </div>
-              <div>Min Safety Factor: {lc.min_safety_factor.toFixed(2)}</div>
+              <div className="flex items-center justify-between gap-1">
+                <span>Min Safety Factor: {lc.min_safety_factor.toFixed(2)}</span>
+                <HelpTip topic="Safety Factor" text={t("helpSafetyFactor")} />
+              </div>
             </div>
           ))}
         </Card>

@@ -138,11 +138,46 @@ def resolve_regions(
             s_norms = s_norms / np.where(s_norm_len > 1e-18, s_norm_len, 1.0)[:, None]
             sample_tree = cKDTree(pts)
             dists, nearest = sample_tree.query(tri_centroids, workers=1)
-            radius = max(sel.search_radius, 1.35 * avg_edge)
+            bbox_diag = float(np.linalg.norm(np.ptp(nodes, axis=0)))
+            radius = max(sel.search_radius, 1.5 * avg_edge)
             close_mask = dists <= radius
-            if np.any(close_mask):
+
+            mean_norm = s_norms.mean(axis=0)
+            mean_norm_len = float(np.linalg.norm(mean_norm))
+            is_planar = False
+            if mean_norm_len > 1e-12:
+                mean_norm = mean_norm / mean_norm_len
+                plane_span = float(np.ptp((pts - pts.mean(axis=0)) @ mean_norm))
+                is_planar = bool(
+                    float(np.min(s_norms @ mean_norm)) >= 0.995
+                    and plane_span <= max(1e-3 * bbox_diag, 1e-5)
+                )
+
+            if is_planar and (
+                mesh.element_type is not ElementType.H8
+                or float(np.max(np.abs(mean_norm))) > 0.99
+            ):
+                plane_origin = pts.mean(axis=0)
+                plane_dist = np.abs((tri_centroids - plane_origin) @ mean_norm)
+                plane_tol = max(0.35 * avg_edge, 1e-3 * bbox_diag, 1e-5)
+                planar_mask = (
+                    close_mask
+                    & (plane_dist <= plane_tol)
+                    & ((tri_normals @ mean_norm) >= 0.85)
+                )
+                if np.any(planar_mask):
+                    surf_indices = np.flatnonzero(planar_mask).astype(np.int32)
+                elif np.any(close_mask):
+                    dots = np.einsum("ij,ij->i", tri_normals, s_norms[nearest])
+                    dot_thresh = 0.25 if mesh.element_type is ElementType.H8 else 0.50
+                    aligned_mask = close_mask & (dots >= dot_thresh)
+                    chosen_mask = aligned_mask if np.any(aligned_mask) else close_mask
+                    surf_indices = np.flatnonzero(chosen_mask).astype(np.int32)
+                else:
+                    surf_indices = np.array([int(np.argmin(dists))], dtype=np.int32)
+            elif np.any(close_mask):
                 dots = np.einsum("ij,ij->i", tri_normals, s_norms[nearest])
-                dot_thresh = 0.15 if mesh.element_type is ElementType.H8 else 0.25
+                dot_thresh = 0.25 if mesh.element_type is ElementType.H8 else 0.50
                 aligned_mask = close_mask & (dots >= dot_thresh)
                 chosen_mask = aligned_mask if np.any(aligned_mask) else close_mask
                 surf_indices = np.flatnonzero(chosen_mask).astype(np.int32)

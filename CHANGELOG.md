@@ -4,6 +4,24 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0-alpha] - 2026-11-29 — FDM Infill Physics, 3D Ruler, Real 1× Animation, Full Face Coverage & Official Logo
+
+### Added
+- **3D-Print Infill Density (5%–100%), Wall Perimeters & Weight Homogenization (`infillModel.ts`, `materials.py`)**:
+  - Live printed weight estimator (`g`/`kg`), pattern selection (`Gyroid`, `Grid`, `Honeycomb`), outer perimeter shell fraction (`0–2.0 mm` with 3D overlap shrinkage), bending-dominated Gibson-Ashby cellular scaling, and 3D Hashin-Shtrikman shell+core homogenization passed directly to FEM & TopOpt.
+- **Scale Bars & Interactive 2-Point 3D Ruler (`ScaleBarOverlay.tsx`, `ViewportHost.tsx`)**:
+  - Camera-calibrated HUD scale bars + live part dimensions in R3F Setup and VTK Results, Real `1×` deformed bounding dimensions, enriched nodal probe (`|u|`, `σ_vM`, `SF`), and a 2-point 3D ruler (`Medir (2 pts)`) reporting `d₀`, real deformed `d₁`, `Δd`, and `|Δu|`.
+- **Real `1×` Deformation Animation Slider, Counter-Torsion (*Estrujar*), Wireframe Switch & Accessibility HelpTips**:
+  - Added `Real (1×)` left stop + smooth exaggeration slider in FEM results, soft-spring rigid-body mode projection for opposing-torque counter-torsion (*Estrujar*), result wireframe toggle, beginner-friendly `?` (`HelpTip`) tooltips across setup, results, alerts, and safety factors (`SF`), plus plastic yield warning (`SF < 1`).
+- **Official `Topo_Logic` Logo & App Branding**:
+  - Integrated the official transparent-corner `Topo_Logic` icon (`frontend/public/logo.png`, `favicon.png`, `docs/assets/topo_logic_logo.png`) across header, browser tab, and `README.md`.
+
+### Fixed
+- **100% Face-Patch Coverage & Planar Isolation (`floodFillPicker.ts`, `boundary_conditions.py`)**:
+  - Replaced integer stride tail-truncation with fractional uniform sampling across `[0..N-1]`, up to `1024` samples, triangle vertex/midpoint barycentric subdivision for large faces, and coplanar plane-distance + normal filtering so 100% of nodes on selected faces are captured without sidewall leakage.
+- **Stale Mesh Guard & Glare-Free 3D Glyphs**:
+  - Added `activeGeometryId` staleness checks in `Step1ModelMaterial.tsx`, strict mesh-geometry pairing in `Step4CalculateResults.tsx` and `StudyBuilderPanel.tsx`, and thinner translucent 3D force/torque guide lines in `LoadGlyphs3D.tsx`.
+
 ## [0.5.0-alpha] - 2026-11-29 — Phase 4.5: Simple/Advanced UX, Section Band, Fast TopOpt & Clean Sessions
 
 ### Added

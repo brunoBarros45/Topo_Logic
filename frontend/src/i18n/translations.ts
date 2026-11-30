@@ -233,6 +233,25 @@ export const TRANSLATIONS = {
       "Activá la regla 3D para hacer clic en dos puntos (A y B) de la pieza y medir su distancia exacta y cuánto cambió (Δd) con la deformación real 1×.",
     yieldExceededWarn:
       "⚠ Tensión por encima del límite elástico (SF < 1): en la realidad la pieza cede, pandea o se aplasta plásticamente mucho más que la deformación elástica lineal mostrada.",
+    colorMapTitle: "Mapa de colores",
+    helpSafetyStatus:
+      "Semáforo de resistencia según el Factor de Seguridad (SF): SEGURO (SF ≥ 2) tiene buen margen; CERCA DEL LÍMITE (1 ≤ SF < 2) aguanta en ensayo ideal pero puede fallar por fatiga o defectos de impresión; PELIGRO / FALLA (SF < 1) supera la resistencia del material.",
+    helpSafetyFactor:
+      "Factor de Seguridad (SF = Límite elástico ÷ Tensión máxima). Por ejemplo, SF = 2.0 significa que la pieza soporta el doble de la carga aplicada antes de empezar a deformarse permanentemente; SF < 1 indica que se rompe o aplasta.",
+    helpMaxStress:
+      "Tensión máxima equivalente (Von Mises, en MPa o Pa) soportada en el punto más exigido de la pieza. Comparala siempre contra el 'Lím' del material mostrado justo debajo.",
+    helpMaxDeform:
+      "Cuánto se mueve o comprime como máximo la pieza respecto a su forma original bajo la carga aplicada (a escala real 1×). Ojo: si SF < 1, en la realidad cederá o se aplastará mucho más.",
+    helpDeformedDims:
+      "Tamaño exterior aproximado (Ancho × Alto × Profundidad) de la pieza ya deformada a escala física real 1×. Sirve para verificar holguras con piezas vecinas.",
+    helpColorMapFields:
+      "Elige qué pinta la escala de colores 3D: Tensiones (zonas rojas = mayor esfuerzo), Deformación (zonas rojas = mayor movimiento) o Seguridad (cuánto margen queda en cada zona).",
+    helpLargeDisplacement:
+      "Cuando la pieza se mueve más de 5% de su tamaño, la geometría cambia demasiado para el cálculo lineal simple y el desplazamiento real suele ser aún mayor por pandeo o flexión no lineal.",
+    helpYieldExceeded:
+      "La fuerza supera el límite del material (SF < 1). En impresión 3D podés corregirlo subiendo el relleno, aumentando las paredes FDM, usando un material más resistente o engrosando la pieza.",
+    helpEquilibrium:
+      "Comprueba que las reacciones en los apoyos fijos equilibren exactamente las fuerzas aplicadas (tercera ley de Newton). Si aparece en verde, el cálculo es numéricamente consistente.",
   },
   en: {
     appName: "Topo_Logic",
@@ -465,6 +484,25 @@ export const TRANSLATIONS = {
       "Enable the 3D ruler to click two points (A & B) on the part and measure their exact distance and real 1× deformation change (Δd).",
     yieldExceededWarn:
       "⚠ Stress exceeds yield strength (SF < 1): in reality the part yields, buckles, or crushes plastically much more than the linear-elastic displacement shown.",
+    colorMapTitle: "Color map",
+    helpSafetyStatus:
+      "Strength traffic light based on Safety Factor (SF): SAFE (SF ≥ 2) gives a solid margin; NEAR LIMIT (1 ≤ SF < 2) holds ideally but leaves little margin for print defects or fatigue; DANGER / FAIL (SF < 1) exceeds material yield strength.",
+    helpSafetyFactor:
+      "Safety Factor (SF = Yield strength ÷ Max Von Mises stress). For example, SF = 2.0 means the part resists double the applied load before permanent deformation; SF < 1 indicates yielding or crushing.",
+    helpMaxStress:
+      "Peak Von Mises equivalent stress (MPa or Pa) at the highest-loaded point of the part. Always compare it against the material's Yield Limit ('Lím') right below.",
+    helpMaxDeform:
+      "Maximum physical displacement or compression relative to the undeformed part at real 1× scale. Note: if SF < 1, real plastic deformation will be much larger.",
+    helpDeformedDims:
+      "Approximate outer bounding dimensions (Width × Depth × Height) of the deformed part at real 1× physical scale to check clearance with neighboring parts.",
+    helpColorMapFields:
+      "Selects which result paints the 3D color scale: Stress (red = highest load), Deformation (red = largest movement), or Safety Factor.",
+    helpLargeDisplacement:
+      "When motion exceeds 5% of part size, geometry changes appreciably for linear FEM and actual deflection may grow further due to buckling or geometric nonlinearity.",
+    helpYieldExceeded:
+      "Load exceeds the effective material limit (SF < 1). For 3D prints, increase infill %, add thicker perimeter walls, pick a stronger polymer/metal, or thicken the part.",
+    helpEquilibrium:
+      "Checks that reaction forces at fixed supports exactly balance applied external loads (Newton's 3rd law). Green confirms a numerically consistent solve.",
   },
 } as const;
 
