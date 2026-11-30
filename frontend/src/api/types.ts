@@ -194,12 +194,14 @@ export interface StressConstraintSchema {
 }
 
 export type BandAxis = "X" | "Y" | "Z";
+export type InfillPattern = "gyroid" | "grid" | "honeycomb";
 
 export interface SectionBandSchema {
   axis: BandAxis;
   plane1_coord: number;
   plane2_coord: number;
   fix_lower_cap?: boolean;
+  rigid_lower_cap?: boolean;
   rigid_upper_cap?: boolean;
   protect_outside_in_topopt?: boolean;
   rigid_stiffness_factor?: number;
@@ -208,6 +210,9 @@ export interface SectionBandSchema {
 export type MaterialInputSchema =
   | {
       preset_id: string;
+      relative_density?: number;
+      shell_fraction?: number;
+      infill_pattern?: InfillPattern;
     }
   | {
       name: string;
@@ -215,6 +220,9 @@ export type MaterialInputSchema =
       poissons_ratio: number;
       yield_strength: number;
       density: number;
+      relative_density?: number;
+      shell_fraction?: number;
+      infill_pattern?: InfillPattern;
     };
 
 export interface FemStudyCreateRequest {
@@ -228,6 +236,7 @@ export interface FemStudyCreateRequest {
   element_type: ElementType;
   solver_kind: SolverKind;
   section_band?: SectionBandSchema | null;
+  soft_springs?: boolean;
 }
 
 export interface TopOptStudyCreateRequest {
@@ -241,6 +250,7 @@ export interface TopOptStudyCreateRequest {
   element_type: ElementType;
   solver_kind: SolverKind;
   section_band?: SectionBandSchema | null;
+  soft_springs?: boolean;
   target_volume_fraction: number;
   penalty: number;
   e_min_ratio: number;

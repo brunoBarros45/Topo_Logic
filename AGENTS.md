@@ -55,6 +55,7 @@
   - Allowed types: `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci`, `chore`.
   - Standard scopes: `project`, `domain`, `application`, `mesh`, `fem`, `topopt`, `storage`, `api`, `cli`, `docs`, `ci`, `workflow`, `frontend`, `fusion360`.
 - **Milestone / Change Closure Cadence**:
+  - **Always Bump Version on Every Change**: Increment the project version (`0.x.y-alpha` / `0.x.ya0`) across `pyproject.toml`, `src/topo_logic/__init__.py`, `frontend/package.json`, `docs/contrato-api.md`, `README.md`, and `CHANGELOG.md` whenever a feature, bugfix, or milestone change is merged into `develop`.
   - **Keep `README.md` Always Up-to-Date**: Whenever any runtime dependency, external tool/app (e.g., Gmsh, Playwright, Node/Python versions), CLI flag, environment variable, or startup step required to run the app is added or changed, update `README.md` in the same branch before merging into `develop`.
   - Run `ruff check src tests`, `mypy src/topo_logic`, and `pytest -v` before merging.
   - Merge topic branch into `develop` with `--no-ff`, delete the temporary topic branch, and run `git push origin develop` after every milestone or major change.

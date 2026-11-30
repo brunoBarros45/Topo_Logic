@@ -52,7 +52,8 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   });
 
   await page.goto("/");
-  await expect(page.getByText(/v0\.5\./)).toBeVisible();
+  await expect(page.getByText(/v0\.6\./)).toBeVisible();
+  await expect(page.getByAltText("Topo_Logic logo")).toBeVisible();
   await expect(page.getByTestId("empty-viewport-hint")).toBeVisible();
 
   // 1. Simple Mode starts ready without manual project creation — Upload small box STL
@@ -64,11 +65,29 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await expect(page.getByText(/Estanca|Watertight/i)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/Fidelidad/i)).toBeVisible({ timeout: 25_000 });
 
-  // 2. Step 2 — Exercise 2-Plane Section Band toggle & upper cap load, plus CAD face picking
+  // Verify infill density & live printed weight estimator + 2-point ruler toggle
+  await expect(page.getByTestId("infill-control-card")).toBeVisible();
+  await expect(page.getByTestId("part-weight-summary")).toBeVisible();
+  await page.getByTestId("infill-preset-20").click();
+  await expect(page.getByTestId("part-weight-summary")).toContainText("20%");
+  await page.getByTestId("infill-preset-100").click();
+
+  await page.getByTestId("toggle-measure-btn").click();
+  await expect(page.getByTestId("measure-readout-card")).toBeVisible();
+  await page.getByTestId("toggle-measure-btn").click();
+
+  // 2. Step 2 — Exercise 2-Plane Section Band (both Fixed & Wring/Estrujar modes) + opposing torques + CAD picking
   await page.getByTestId("wizard-step-2").click();
   await page.getByTestId("band-section-toggle").click();
   await expect(page.getByTestId("band-plane1-slider")).toBeVisible();
   await page.getByTestId("band-axis-Z").click();
+  await page.getByTestId("band-mode-wring-btn").click();
+  await page.getByTestId("wizard-step-3").click();
+  await expect(page.getByTestId("band-apply-opposing-torques-btn")).toBeVisible();
+  await page.getByTestId("band-apply-opposing-torques-btn").click();
+
+  await page.getByTestId("wizard-step-2").click();
+  await page.getByTestId("band-mode-fixed-btn").click();
 
   await page.getByTestId("wizard-pick-fixed-btn").click();
   await expect(page.getByTestId("selection-banner")).toBeVisible();
@@ -104,6 +123,19 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await page.getByTestId("wizard-step-4").click();
   await expect(page.getByTestId("wizard-fem-results-card")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("vtk-viewport-vtk-main")).toBeVisible();
+
+  // Verify wireframe toggle starts OFF cleanly and unified Real (1x) -> Exaggerate slider is visible
+  const wireframeSwitch = page.getByTestId("toggle-ghost-wireframe");
+  await expect(wireframeSwitch).toBeVisible();
+  await expect(wireframeSwitch).toHaveAttribute("aria-checked", "false");
+  await wireframeSwitch.click();
+  await expect(wireframeSwitch).toHaveAttribute("aria-checked", "true");
+  await wireframeSwitch.click();
+  await expect(wireframeSwitch).toHaveAttribute("aria-checked", "false");
+
+  await expect(page.getByTestId("deform-real-btn")).toBeVisible();
+  await expect(page.getByTestId("deform-exaggeration-slider")).toBeVisible();
+  await expect(page.getByTestId("vtk-scale-bar")).toBeVisible();
 
   await page.getByTestId("viewport-mode-setup").click();
   await expect(page.getByTestId("r3f-viewport-r3f-main")).toBeVisible();
@@ -151,7 +183,7 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
 
   // Verify reload starts completely clean without preloaded parts or saved results
   await page.reload();
-  await expect(page.getByText(/v0\.5\./)).toBeVisible();
+  await expect(page.getByText(/v0\.6\./)).toBeVisible();
   await expect(page.getByTestId("empty-viewport-hint")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("wizard-fem-results-card")).toHaveCount(0);
 

@@ -1,8 +1,12 @@
 import { Anchor, CheckCircle2, Crosshair, Trash2 } from "lucide-react";
+import { useId } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
+import { Label } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { BandSectionCard } from "@/features/wizard/BandSectionCard";
 import { useT } from "@/i18n/useT";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
@@ -15,12 +19,16 @@ export function Step2FixedFaces() {
     regions,
     supports,
     bandSection,
+    softSprings,
     pickIntent,
     highlightedRegionId,
     setPickIntent,
     setHighlightedRegionId,
+    setSoftSprings,
     removeRegion,
   } = useStudyBuilderStore();
+
+  const wringSwId = useId();
 
   const fixedRegions = supports.map((sup) => ({
     support: sup,
@@ -29,24 +37,53 @@ export function Step2FixedFaces() {
 
   const isPickingFixed = pickIntent === "fixed";
   const hasAutoClamp = bandSection.enabled && bandSection.fixLowerCap;
-  const fixedReady = supports.length > 0 || hasAutoClamp;
+  const fixedReady = supports.length > 0 || hasAutoClamp || softSprings;
 
   return (
     <div className="space-y-3">
       <BandSectionCard />
 
+      <Card className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <Label htmlFor={wringSwId} className="mb-0 text-xs font-semibold cursor-pointer">
+              {t("wringModeTitle")}
+            </Label>
+            <HelpTip topic={t("wringModeTitle")} text={t("helpWringMode")} />
+          </div>
+          <Switch
+            id={wringSwId}
+            checked={softSprings}
+            onCheckedChange={setSoftSprings}
+            data-testid="soft-springs-toggle"
+          />
+        </div>
+        <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+          {t("wringModeHint")}
+        </p>
+      </Card>
+
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
-          <CardTitle>{t("wizardStep2")}</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle>{t("wizardStep2")}</CardTitle>
+            <HelpTip topic={t("wizardStep2")} text={t("helpFixedFaces")} />
+          </div>
           <Badge variant={fixedReady ? "success" : "warning"}>
-            {hasAutoClamp ? `Franja + ${supports.length}` : supports.length}
+            {softSprings && supports.length === 0 && !hasAutoClamp
+              ? "Estrujar"
+              : hasAutoClamp
+                ? `Franja + ${supports.length}`
+                : supports.length}
           </Badge>
         </div>
 
         <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-          {hasAutoClamp
-            ? "La base bajo el Plano 1 ya queda fija automáticamente; opcionalmente podés fijar otras caras."
-            : "Elegí una o más caras de la pieza que quedan sujetas, atornilladas o inamovibles."}
+          {softSprings && supports.length === 0 && !hasAutoClamp
+            ? "Modo Estrujar activo: no hace falta cara fija. Pasá al paso de Fuerzas y aplicá dos cargas o torques opuestos."
+            : hasAutoClamp
+              ? "La base bajo el Plano 1 ya queda fija automáticamente; opcionalmente podés fijar otras caras."
+              : "Elegí una o más caras de la pieza que quedan sujetas, atornilladas o inamovibles."}
         </p>
 
         <Button

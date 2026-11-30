@@ -138,11 +138,46 @@ def resolve_regions(
             s_norms = s_norms / np.where(s_norm_len > 1e-18, s_norm_len, 1.0)[:, None]
             sample_tree = cKDTree(pts)
             dists, nearest = sample_tree.query(tri_centroids, workers=1)
-            radius = max(sel.search_radius, 1.35 * avg_edge)
+            bbox_diag = float(np.linalg.norm(np.ptp(nodes, axis=0)))
+            radius = max(sel.search_radius, 1.5 * avg_edge)
             close_mask = dists <= radius
-            if np.any(close_mask):
+
+            mean_norm = s_norms.mean(axis=0)
+            mean_norm_len = float(np.linalg.norm(mean_norm))
+            is_planar = False
+            if mean_norm_len > 1e-12:
+                mean_norm = mean_norm / mean_norm_len
+                plane_span = float(np.ptp((pts - pts.mean(axis=0)) @ mean_norm))
+                is_planar = bool(
+                    float(np.min(s_norms @ mean_norm)) >= 0.995
+                    and plane_span <= max(1e-3 * bbox_diag, 1e-5)
+                )
+
+            if is_planar and (
+                mesh.element_type is not ElementType.H8
+                or float(np.max(np.abs(mean_norm))) > 0.99
+            ):
+                plane_origin = pts.mean(axis=0)
+                plane_dist = np.abs((tri_centroids - plane_origin) @ mean_norm)
+                plane_tol = max(0.35 * avg_edge, 1e-3 * bbox_diag, 1e-5)
+                planar_mask = (
+                    close_mask
+                    & (plane_dist <= plane_tol)
+                    & ((tri_normals @ mean_norm) >= 0.85)
+                )
+                if np.any(planar_mask):
+                    surf_indices = np.flatnonzero(planar_mask).astype(np.int32)
+                elif np.any(close_mask):
+                    dots = np.einsum("ij,ij->i", tri_normals, s_norms[nearest])
+                    dot_thresh = 0.25 if mesh.element_type is ElementType.H8 else 0.50
+                    aligned_mask = close_mask & (dots >= dot_thresh)
+                    chosen_mask = aligned_mask if np.any(aligned_mask) else close_mask
+                    surf_indices = np.flatnonzero(chosen_mask).astype(np.int32)
+                else:
+                    surf_indices = np.array([int(np.argmin(dists))], dtype=np.int32)
+            elif np.any(close_mask):
                 dots = np.einsum("ij,ij->i", tri_normals, s_norms[nearest])
-                dot_thresh = 0.15 if mesh.element_type is ElementType.H8 else 0.25
+                dot_thresh = 0.25 if mesh.element_type is ElementType.H8 else 0.50
                 aligned_mask = close_mask & (dots >= dot_thresh)
                 chosen_mask = aligned_mask if np.any(aligned_mask) else close_mask
                 surf_indices = np.flatnonzero(chosen_mask).astype(np.int32)
@@ -248,6 +283,44 @@ def resolve_section_band_dirichlet(
     sorted_dofs = np.array(sorted(dof_map.keys()), dtype=np.int32)
     prescribed = np.array([dof_map[int(d)] for d in sorted_dofs], dtype=np.float64)
     return sorted_dofs, prescribed
+
+
+def build_rigid_body_basis(nodes: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Build an orthonormal (3*N, k<=6) basis of 3D rigid-body translations and rotations."""
+    n_nodes = len(nodes)
+    if n_nodes == 0:
+        return np.empty((0, 0), dtype=np.float64)
+
+    center = np.mean(nodes, axis=0)
+    rel = nodes - center[None, :]
+    raw = np.zeros((3 * n_nodes, 6), dtype=np.float64)
+    raw[0::3, 0] = 1.0
+    raw[1::3, 1] = 1.0
+    raw[2::3, 2] = 1.0
+
+    # Rotations about centroid: e_x x r = [0,-rz,ry], e_y x r = [rz,0,-rx], e_z x r = [-ry,rx,0]
+    raw[1::3, 3] = -rel[:, 2]
+    raw[2::3, 3] = rel[:, 1]
+    raw[0::3, 4] = rel[:, 2]
+    raw[2::3, 4] = -rel[:, 0]
+    raw[0::3, 5] = -rel[:, 1]
+    raw[1::3, 5] = rel[:, 0]
+
+    q_mat, r_mat = np.linalg.qr(raw, mode="reduced")
+    diag_r = np.abs(np.diag(r_mat))
+    thresh = 1e-12 * max(float(np.max(diag_r)), 1.0)
+    keep = diag_r > thresh
+    return np.asarray(q_mat[:, keep], dtype=np.float64)
+
+
+def project_out_rigid_body_modes(
+    vec: NDArray[np.float64],
+    q_basis: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Remove rigid-body net force/moment or drift components orthogonal to q_basis."""
+    if q_basis.shape[1] == 0:
+        return vec.copy()
+    return np.asarray(vec - q_basis @ (q_basis.T @ vec), dtype=np.float64)
 
 
 def assemble_load_vector(

@@ -20,12 +20,14 @@ import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Input, Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { sceneRegistry } from "@/engine/sceneRegistry";
+import { computeInfillEstimate } from "@/engine/infillModel";
 import { BandSectionCard } from "@/features/wizard/BandSectionCard";
 import { useT } from "@/i18n/useT";
 import { usePostProcessStore } from "@/stores/postProcessStore";
@@ -62,7 +64,10 @@ export function StudyBuilderPanel() {
 
   const activeGeometry =
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
-  const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
+  const activeMesh =
+    meshesQuery.data?.find(
+      (m) => m.id === activeMeshId && m.geometry_id === activeGeometryId,
+    ) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
   const liveStream = useJobStream(
     activeJobId,
@@ -87,6 +92,7 @@ export function StudyBuilderPanel() {
   const filterId = useId();
   const solverId = useId();
   const stressSwId = useId();
+  const softSpringsId = useId();
 
   const resolvedRegionId =
     s.regions.find((r) => r.id === selectedRegionId)?.id ?? s.regions[0]?.id ?? "";
@@ -106,6 +112,25 @@ export function StudyBuilderPanel() {
     e.preventDefault();
     if (!activeProjectId || !activeGeometryId || !activeMeshId || !activeMesh) return;
 
+    const matchedMat =
+      (materialsQuery.data ?? []).find((m) => m.id === s.materialPresetId) ?? null;
+    const infillEst =
+      activeGeometry && matchedMat
+        ? computeInfillEstimate({
+            volume: activeGeometry.diagnostics.volume,
+            surfaceArea: activeGeometry.diagnostics.surface_area,
+            unitSystem: s.unitSystem,
+            densityKgM3: matchedMat.density_kg_m3,
+            youngsModulus: matchedMat.youngs_modulus,
+            yieldStrength: matchedMat.yield_strength,
+            infillPercent: s.infillPercent,
+            shellThicknessMm: s.shellThicknessMm,
+            pattern: s.infillPattern,
+          })
+        : null;
+    const coreRelativeDensity = s.infillPercent / 100;
+    const shellFraction = infillEst?.shellFraction ?? 0;
+
     const materialPayload = s.useCustomMaterial
       ? {
           name: s.customMaterial.name,
@@ -113,8 +138,16 @@ export function StudyBuilderPanel() {
           poissons_ratio: s.customMaterial.poissons_ratio,
           yield_strength: s.customMaterial.yield_strength,
           density: s.customMaterial.density,
+          relative_density: coreRelativeDensity,
+          shell_fraction: shellFraction,
+          infill_pattern: s.infillPattern,
         }
-      : { preset_id: s.materialPresetId };
+      : {
+          preset_id: s.materialPresetId,
+          relative_density: coreRelativeDensity,
+          shell_fraction: shellFraction,
+          infill_pattern: s.infillPattern,
+        };
 
     const plainRegions = s.regions.map(({ id, name, selector }) => ({
       id,
@@ -136,6 +169,7 @@ export function StudyBuilderPanel() {
         s.bandSection,
         activeGeometry?.diagnostics.bounds ?? null,
       ),
+      soft_springs: s.softSprings,
     };
 
     if (s.studyMode === "static_fem") {
@@ -210,13 +244,16 @@ export function StudyBuilderPanel() {
             </NativeSelect>
           </div>
           <div>
-            <Label htmlFor={solverId}>Solver</Label>
+            <div className="flex items-center gap-1 mb-0.5">
+              <Label htmlFor={solverId} className="mb-0">Solver</Label>
+              <HelpTip topic="Solver" text={t("helpSolverKind")} />
+            </div>
             <NativeSelect
               id={solverId}
               value={s.solverKind}
               onChange={(e) => s.setSolverKind(e.target.value as SolverKind)}
             >
-              <option value="auto">Auto (&lt;80k splu / AMG)</option>
+              <option value="auto">Auto (&lt;4500 splu / AMG)</option>
               <option value="direct">Direct (splu)</option>
               <option value="pcg_amg">PCG + pyamg</option>
             </NativeSelect>
@@ -452,6 +489,20 @@ export function StudyBuilderPanel() {
             </Button>
           </div>
 
+          <div className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1.5 text-[11px]">
+            <div className="flex items-center gap-1">
+              <Label htmlFor={softSpringsId} className="mb-0">
+                {t("wringModeTitle")}
+              </Label>
+              <HelpTip topic={t("wringModeTitle")} text={t("helpWringMode")} />
+            </div>
+            <Switch
+              id={softSpringsId}
+              checked={s.softSprings}
+              onCheckedChange={s.setSoftSprings}
+            />
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {s.supports.map((sup, i) => (
               <Badge key={`${sup.region_id}-${i}`} variant="success">
@@ -511,7 +562,10 @@ export function StudyBuilderPanel() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label htmlFor={optId}>{t("optimizer")}</Label>
+                  <div className="flex items-center gap-1 mb-0.5">
+                    <Label htmlFor={optId} className="mb-0">{t("optimizer")}</Label>
+                    <HelpTip topic={t("optimizer")} text={t("helpOptimizerKind")} />
+                  </div>
                   <NativeSelect
                     id={optId}
                     value={s.optimizerKind}
@@ -524,7 +578,10 @@ export function StudyBuilderPanel() {
                   </NativeSelect>
                 </div>
                 <div>
-                  <Label htmlFor={filterId}>Filter</Label>
+                  <div className="flex items-center gap-1 mb-0.5">
+                    <Label htmlFor={filterId} className="mb-0">Filter</Label>
+                    <HelpTip topic="Filter" text={t("helpFilterKind")} />
+                  </div>
                   <NativeSelect
                     id={filterId}
                     value={s.filterKind}
@@ -553,9 +610,12 @@ export function StudyBuilderPanel() {
                   />
                 </div>
                 <div className="flex items-center justify-between pt-4">
-                  <Label htmlFor={stressSwId} className="mb-0">
-                    P-norm σ
-                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor={stressSwId} className="mb-0">
+                      P-norm σ
+                    </Label>
+                    <HelpTip topic="P-norm σ" text={t("helpStressConstraint")} />
+                  </div>
                   <Switch
                     id={stressSwId}
                     checked={s.stressConstraint.enabled}
@@ -582,6 +642,7 @@ export function StudyBuilderPanel() {
               )}
 
               <div className="flex gap-1.5 items-center pt-1">
+                <HelpTip topic={t("zonesTitle")} text={t("helpPassiveZones")} />
                 <NativeSelect
                   value={zoneType}
                   onChange={(e) => setZoneType(e.target.value as DesignZoneType)}
@@ -635,8 +696,10 @@ export function StudyBuilderPanel() {
           type="submit"
           className="flex-1"
           disabled={
-            !activeMeshId ||
-            (s.supports.length === 0 && !(s.bandSection.enabled && s.bandSection.fixLowerCap)) ||
+            !activeMesh ||
+            (s.supports.length === 0 &&
+              !(s.bandSection.enabled && s.bandSection.fixLowerCap) &&
+              !s.softSprings) ||
             s.loadCases.every((lc) => lc.loads.length === 0) ||
             femMutation.isPending ||
             topoptMutation.isPending

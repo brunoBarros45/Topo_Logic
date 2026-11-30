@@ -1,16 +1,24 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
+import { HelpTip } from "@/components/ui/help-tip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   buildTriangleAdjacency,
   computePatchSummary,
   floodFillTriangles,
 } from "@/engine/floodFillPicker";
+import {
+  computeInfillEstimate,
+  computeScaleBarSpec,
+  formatMass,
+  pickNiceScaleLength,
+} from "@/engine/infillModel";
 import {
   buildBackendLoad,
   computeDirectionVector,
@@ -29,7 +37,11 @@ function wrapWithQuery(children: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </QueryClientProvider>
+  );
 }
 
 describe("Unit Conversions & Intuitive Load Compilation", () => {
@@ -86,7 +98,7 @@ describe("Scale-Invariant Flood-Fill & VTK Auto-Deformation", () => {
 
     const summary = computePatchSummary(nonIndexed, picked);
     expect(summary.area).toBeGreaterThan(0);
-    expect(summary.samplePoints.length).toBe(2);
+    expect(summary.samplePoints.length).toBeGreaterThan(2);
     expect(summary.searchRadius).toBeGreaterThan(0);
     microBox.dispose();
     nonIndexed.dispose();
@@ -123,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.5.0a0",
+              version: "0.6.0a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
@@ -177,10 +189,15 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(afterChange.activeJobId).toBeNull();
   });
 
-  it("defaults to real 1x deformation, reconstructed GLB TopOpt view, and splits sharp CAD crease normals", () => {
+  it("defaults to real 1x deformation, wireframe off, reconstructed GLB TopOpt view, and splits CAD crease normals", () => {
     const ppState = usePostProcessStore.getState();
     expect(ppState.deformMode).toBe("real");
+    expect(ppState.showGhostWireframe).toBe(false);
     expect(ppState.topOptViewMode).toBe("reconstructed_glb");
+
+    ppState.setShowGhostWireframe(true);
+    expect(usePostProcessStore.getState().showGhostWireframe).toBe(true);
+    usePostProcessStore.getState().setShowGhostWireframe(false);
 
     const indexedBox = new THREE.BoxGeometry(10, 10, 10);
     const creased = applyCadCreaseNormals(indexedBox, 35);
@@ -228,9 +245,192 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
       plane1_coord: 10,
       plane2_coord: 30,
       fix_lower_cap: true,
+      rigid_lower_cap: false,
       rigid_upper_cap: true,
       protect_outside_in_topopt: true,
       rigid_stiffness_factor: 500,
     });
+  });
+
+  it("opens HelpTip on immediate click, closes on Escape, and respects 3000ms hover delay", async () => {
+    vi.useFakeTimers();
+    render(
+      <TooltipProvider>
+        <HelpTip topic="Proteger tapas" text="Explicación detallada de prueba" />
+      </TooltipProvider>,
+    );
+    const btn = screen.getByRole("button", { name: /Ayuda: Proteger tapas/i });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    // Hover waits 3000ms before opening
+    fireEvent.mouseEnter(btn);
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    // Clicking toggles immediately without waiting 3s
+    fireEvent.click(btn);
+    expect(screen.getAllByText(/Explicación detallada de prueba/i).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("creates opposing cap torques for Estrujar mode and twists ends oppositely via Rodrigues warp", () => {
+    const store = useStudyBuilderStore.getState();
+    store.setBandSection({ enabled: true, axis: "Z", plane1Ratio: 0.2, plane2Ratio: 0.8 });
+    store.addOpposingCapTorques({ min_corner: [-5, -5, 0], max_corner: [5, 5, 40] });
+
+    const next = useStudyBuilderStore.getState();
+    expect(next.softSprings).toBe(true);
+    expect(next.bandSection.fixLowerCap).toBe(false);
+    expect(next.bandSection.rigidLowerCap).toBe(true);
+    expect(next.bandSection.rigidUpperCap).toBe(true);
+    expect(next.loadCases[0].loads.length).toBe(2);
+
+    const axes = next.loadCases[0].loads.map((ld) => (ld.kind === "torque" ? ld.axis : null));
+    expect(axes).toEqual([
+      [0, 0, 1],
+      [-0, -0, -1],
+    ]);
+
+    // Counter-torsion displacement warp: top twists +30 deg, bottom twists -30 deg, preserving radius
+    const r = 10;
+    const th = Math.PI / 6;
+    const base = new Float32Array([r, 0, 20, r, 0, -20]);
+    const disp = new Float32Array([0, r * th, 0, 0, -r * th, 0]);
+    const out = new Float32Array(6);
+    applyDisplacementWarp(base, disp, out, 1, { origin: [0, 0, 0], axis: [0, 0, 1] });
+    expect(Math.hypot(out[0], out[1])).toBeCloseTo(r, 4);
+    expect(Math.hypot(out[3], out[4])).toBeCloseTo(r, 4);
+    expect(out[1]).toBeGreaterThan(0);
+    expect(out[4]).toBeLessThan(0);
+  });
+
+  it("supports toggling between Real (1x) and exaggerated deformation modes while animation is active", () => {
+    const pp = usePostProcessStore.getState();
+    pp.setAnimateDeform(true);
+    pp.setDeformMode("real");
+    expect(usePostProcessStore.getState().animateDeform).toBe(true);
+    expect(usePostProcessStore.getState().deformMode).toBe("real");
+
+    pp.setVisualAmplitudePct(12);
+    pp.setDeformMode("auto");
+    expect(usePostProcessStore.getState().deformMode).toBe("auto");
+    expect(usePostProcessStore.getState().visualAmplitudePct).toBe(12);
+
+    pp.setDeformMode("real");
+    pp.setAnimateDeform(false);
+    expect(usePostProcessStore.getState().deformMode).toBe("real");
+  });
+
+  it("computes infill weight, Gibson-Ashby effective stiffness/strength, scale bars, and 2-point ruler state", () => {
+    // 10x10x10 mm PLA cube (volume = 1000 mm^3, surfaceArea = 600 mm^2, rho = 1240 kg/m^3 -> 1.24 g solid)
+    const solid = computeInfillEstimate({
+      volume: 1000,
+      surfaceArea: 600,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1240,
+      youngsModulus: 3200,
+      yieldStrength: 50,
+      infillPercent: 100,
+      shellThicknessMm: 0,
+      pattern: "gyroid",
+    });
+    expect(solid.effectiveRelativeDensity).toBeCloseTo(1.0, 5);
+    expect(solid.effectiveMassG).toBeCloseTo(1.24, 4);
+    expect(formatMass(solid.effectiveMassG)).toBe("1.24 g");
+
+    const pure20 = computeInfillEstimate({
+      volume: 1000,
+      surfaceArea: 600,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1240,
+      youngsModulus: 3200,
+      yieldStrength: 50,
+      infillPercent: 20,
+      shellThicknessMm: 0,
+      pattern: "gyroid",
+    });
+    expect(pure20.effectiveRelativeDensity).toBeCloseTo(0.2, 5);
+    expect(pure20.effectiveMassG).toBeCloseTo(0.248, 4);
+    expect(pure20.effectiveYoungsModulus).toBeCloseTo(3200 * 0.2 ** 2.0, 2);
+
+    const walled20 = computeInfillEstimate({
+      volume: 1000,
+      surfaceArea: 600,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1240,
+      youngsModulus: 3200,
+      yieldStrength: 50,
+      infillPercent: 20,
+      shellThicknessMm: 0.8,
+      pattern: "gyroid",
+    });
+    // 3D shrinkage: 1 - (1 - 600*0.8/3000)^3 = 1 - 0.84^3 = 0.407296 -> mass density ≈ 0.5258
+    expect(walled20.shellFraction).toBeCloseTo(0.4073, 3);
+    expect(walled20.effectiveRelativeDensity).toBeCloseTo(0.5258, 3);
+    expect(walled20.effectiveYoungsModulus).toBeLessThan(400);
+
+    // 37x20x7 mm PETG cap (V=3449 mm^3, S=2371 mm^2) at 15% gyroid + 0.8 mm walls:
+    // Hashin-Shtrikman avoids turning the part into a 1000+ MPa pseudo-solid
+    const petgCap = computeInfillEstimate({
+      volume: 3449,
+      surfaceArea: 2371,
+      unitSystem: "mm_N_MPa",
+      densityKgM3: 1270,
+      youngsModulus: 2100,
+      yieldStrength: 45,
+      infillPercent: 15,
+      shellThicknessMm: 0.8,
+      pattern: "gyroid",
+    });
+    expect(petgCap.effectiveYoungsModulus).toBeGreaterThan(2100 * 0.15 ** 2.0);
+    expect(petgCap.effectiveYoungsModulus).toBeLessThan(200);
+    expect(petgCap.effectiveYieldStrength).toBeLessThan(8);
+
+    expect(pickNiceScaleLength(24)).toBe(20);
+    expect(pickNiceScaleLength(9.5)).toBe(5);
+    const bar = computeScaleBarSpec(4.0, 96);
+    expect(bar?.worldLength).toBe(20);
+    expect(bar?.widthPx).toBe(80);
+
+    const pp = usePostProcessStore.getState();
+    pp.clearMeasurePoints();
+    pp.setMeasureMode(true);
+    pp.addMeasurePoint({ basePos: [0, 0, 0] });
+    pp.addMeasurePoint({ basePos: [10, 0, 0] });
+    expect(usePostProcessStore.getState().measurePoints.length).toBe(2);
+    // 3rd point starts a new measurement cleanly
+    pp.addMeasurePoint({ basePos: [5, 5, 0] });
+    expect(usePostProcessStore.getState().measurePoints.length).toBe(1);
+    pp.setMeasureMode(false);
+    pp.clearMeasurePoints();
+  });
+
+  it("samples large triangles with interior subdivisions and covers full 0..N-1 range on dense patches", () => {
+    // 1. Large 2-triangle rectangle 40x20 mm
+    const largeQuad = new THREE.PlaneGeometry(40, 20, 1, 1);
+    largeQuad.translate(20, 10, 0);
+    const largeSummary = computePatchSummary(largeQuad, [0, 1]);
+    const xsLarge = largeSummary.samplePoints.map((p) => p[0]);
+    const ysLarge = largeSummary.samplePoints.map((p) => p[1]);
+    expect(largeSummary.samplePoints.length).toBeGreaterThan(10);
+    expect(Math.min(...xsLarge)).toBeCloseTo(0, 4);
+    expect(Math.max(...xsLarge)).toBeCloseTo(40, 4);
+    expect(Math.min(...ysLarge)).toBeCloseTo(0, 4);
+    expect(Math.max(...ysLarge)).toBeCloseTo(20, 4);
+
+    // 2. Dense 400-triangle strip (> maxSamples=120): must cover full [0..100] X span, not stop early
+    const denseStrip = new THREE.PlaneGeometry(100, 10, 200, 1);
+    denseStrip.translate(50, 5, 0);
+    const triIndices = Array.from({ length: 400 }, (_, i) => i);
+    const denseSummary = computePatchSummary(denseStrip, triIndices, 120);
+    const xsDense = denseSummary.samplePoints.map((p) => p[0]);
+    expect(denseSummary.samplePoints.length).toBe(120);
+    expect(Math.min(...xsDense)).toBeLessThan(1.0);
+    expect(Math.max(...xsDense)).toBeGreaterThan(99.0);
   });
 });

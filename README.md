@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./docs/assets/topo_logic_logo.png" alt="Topo_Logic Official Logo" width="110" />
+</p>
+
 # Topo_Logic
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -8,7 +12,7 @@
 
 > *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
-> **Current Status:** **Phase 4.5 Complete (`v0.5.0-alpha`)** — Intuitive 4-step **Simple Mode** wizard + **Advanced Mode** toggle, conformal **Gmsh CLI (`C3D10`/`C3D4`)** + scale-invariant **`VoxelH8Mesher`** (`2V/A` sizing, `2×2×2` supersampling, 6-connectivity cleanup), **Compression / Tension / Shear / Torque (`TorqueLoad`)** with `kg` & `N·m` inputs + 3D glyphs, CAD **`SurfacePatchSelector`**, **2-Plane Section Band** + **Rodrigues Rotational Torsion Warp**, **5–10× faster warm-started `pyamg` PCG TopOpt**, 1-click FEM re-validation of optimized parts, and clean ephemeral sessions. Phase 5 (Fusion 360 Add-In & Cloud Adapters) is next.
+> **Current Status:** **Active Alpha (`v0.6.0-alpha`)** — Intuitive 4-step **Simple Mode** wizard + **Advanced Mode** toggle, **3D-Print Infill (5%–100% + FDM Walls) with live weight & Hashin-Shtrikman Gibson-Ashby physics**, camera-calibrated **Scale Bars + Interactive 2-Point 3D Ruler (`d₀` / `d₁` / `Δd`)**, conformal **Gmsh CLI (`C3D10`/`C3D4`)** + **`VoxelH8Mesher`**, full-coverage face picking, **Estrujar** opposing-torque mode, **Real `1×`** deformation slider, beginner-friendly **`?` HelpTips**, and clean ephemeral sessions. Phase 5 (Fusion 360 Add-In & Cloud Adapters) is next.
 
 ---
 
@@ -79,7 +83,7 @@ flowchart TB
 - **Client-Agnostic Boundary Conditions & Multi-Loadcase Domain**:
   - `TriangleSetSelector` (Web viewport BVH dihedral flood-fill), `PlaneSelector` & `BoundingBoxSelector` (CLI & analytical benchmarks), and `CadFaceTagSelector` (`.STEP` & Fusion 360 B-Rep faces).
   - Supports multiple weighted `LoadCase` definitions and non-design solid/void `DesignZone` tags.
-- **3D FEM, SIMP Topology Optimization & Dual Web CAE Viewport (`v0.2.0-alpha`–`v0.5.0-alpha` Operational)**:
+- **3D FEM, SIMP Topology Optimization & Dual Web CAE Viewport (`v0.2.0-alpha`–`v0.6.0-alpha` Operational)**:
   - Isotropic material library (`GET /api/v1/materials`: `Steel AISI 1020`, `Aluminum 6061-T6`, `Titanium Ti-6Al-4V`, `PLA`, `PETG`) with automatic unit conversion.
   - 3D Linear Static FEM (`H8`, `C3D4`, `C3D10`) with Direct (`splu`) & warm-started `pyamg` PCG solvers, `TorqueLoad`, `SurfacePatchSelector`, 2-Plane `SectionBandConfig`, Von Mises / safety factor / equilibrium checks, one-click FEM validation of optimized parts, and binary `.vtp`, `.vtu`, and `Float32` fields.
   - 3D SIMP Topology Optimization supporting **Optimality Criteria (OC)** compliance minimization and MIT-licensed **MMA + P-norm Von Mises stress-constrained** optimization, sparse `cKDTree` cone + Heaviside filtering, unit-consistent `WeightSavingsMetrics` (`g`, `kg`, `%`), live `topopt.iteration` WebSocket streaming, `.vti` 3D density grids, `.vtu`, `.glb`, and watertight Marching Cubes + Taubin `.STL` reconstruction.

@@ -49,7 +49,7 @@ from topo_logic.domain.jobs import (
     JobStatus,
     ProjectRecord,
 )
-from topo_logic.domain.materials import MATERIAL_PRESETS_MM, IsotropicMaterial
+from topo_logic.domain.materials import MATERIAL_PRESETS_MM, InfillPattern, IsotropicMaterial
 from topo_logic.domain.results import (
     EquilibriumCheck,
     FemResultSummary,
@@ -99,6 +99,7 @@ __all__ = [
     "ForceLoad",
     "GeometryAsset",
     "GeometryFormat",
+    "InfillPattern",
     "InvalidGeometryError",
     "InvalidJobTransitionError",
     "IsotropicMaterial",

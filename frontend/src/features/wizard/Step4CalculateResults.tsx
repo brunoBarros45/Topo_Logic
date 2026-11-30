@@ -7,7 +7,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useMemo, useEffect, useId, useRef } from "react";
 
 import {
   useFemSummaryQuery,
@@ -27,9 +27,11 @@ import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { computeInfillEstimate, formatMass } from "@/engine/infillModel";
 import { useT } from "@/i18n/useT";
 import {
   usePostProcessStore,
@@ -73,7 +75,10 @@ export function Step4CalculateResults() {
 
   const activeGeometry =
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
-  const activeMesh = meshesQuery.data?.find((m) => m.id === activeMeshId) ?? null;
+  const activeMesh =
+    meshesQuery.data?.find(
+      (m) => m.id === activeMeshId && m.geometry_id === activeGeometryId,
+    ) ?? null;
   const activeJob = jobsQuery.data?.find((j) => j.id === activeJobId) ?? null;
   const originalSourceRef = useRef<{ geometryId: string; meshId: string | null } | null>(null);
   const liveStream = useJobStream(
@@ -103,23 +108,56 @@ export function Step4CalculateResults() {
   }, [activeJobId, isCompleted, setViewportMode]);
 
   const deformSwId = useId();
-  const exaggerateSwId = useId();
+  const ghostSwId = useId();
   const rotationalSwId = useId();
   const animSwId = useId();
 
   const activeMaterial =
     materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
 
-  const hasGeometry = Boolean(activeGeometryId && activeMeshId);
-  const hasFixed = s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
-  const hasLoad = s.loadCases.some((lc) => lc.loads.length > 0);
+  const infillEst = useMemo(() => {
+    if (!activeGeometry || !activeMaterial) return null;
+    return computeInfillEstimate({
+      volume: activeGeometry.diagnostics.volume,
+      surfaceArea: activeGeometry.diagnostics.surface_area,
+      unitSystem: s.unitSystem,
+      densityKgM3: activeMaterial.density_kg_m3,
+      youngsModulus: activeMaterial.youngs_modulus,
+      yieldStrength: activeMaterial.yield_strength,
+      infillPercent: s.infillPercent,
+      shellThicknessMm: s.shellThicknessMm,
+      pattern: s.infillPattern,
+    });
+  }, [
+    activeGeometry,
+    activeMaterial,
+    s.unitSystem,
+    s.infillPercent,
+    s.shellThicknessMm,
+    s.infillPattern,
+  ]);
+  const coreRelativeDensity = s.infillPercent / 100;
+  const shellFraction = infillEst?.shellFraction ?? 0;
+
+  const hasGeometry = Boolean(activeGeometryId && activeMesh);
+  const hasFixedClamp =
+    s.supports.length > 0 || (s.bandSection.enabled && s.bandSection.fixLowerCap);
+  const hasFixed = hasFixedClamp || s.softSprings;
+  const totalLoads = s.loadCases.reduce((acc, lc) => acc + lc.loads.length, 0);
+  const needsSecondWringLoad = s.softSprings && !hasFixedClamp && totalLoads < 2;
+  const hasLoad = totalLoads > 0 && !needsSecondWringLoad;
   const canSubmit = hasGeometry && hasFixed && hasLoad;
 
   const buildPayloadBase = (meshId: string, elementType: "H8" | "C3D4" | "C3D10") => ({
     geometry_id: activeGeometryId!,
     mesh_id: meshId,
     unit_system: s.unitSystem,
-    material: { preset_id: s.materialPresetId },
+    material: {
+      preset_id: s.materialPresetId,
+      relative_density: coreRelativeDensity,
+      shell_fraction: shellFraction,
+      infill_pattern: s.infillPattern,
+    },
     regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
     supports: s.supports,
     load_cases: s.loadCases,
@@ -129,6 +167,7 @@ export function Step4CalculateResults() {
       s.bandSection,
       activeGeometry?.diagnostics.bounds ?? null,
     ),
+    soft_springs: s.softSprings,
   });
 
   const handleCalculateFem = async () => {
@@ -225,13 +264,19 @@ export function Step4CalculateResults() {
       geometry_id: promoted.id,
       mesh_id: validatedMesh.id,
       unit_system: s.unitSystem,
-      material: { preset_id: s.materialPresetId },
+      material: {
+        preset_id: s.materialPresetId,
+        relative_density: coreRelativeDensity,
+        shell_fraction: shellFraction,
+        infill_pattern: s.infillPattern,
+      },
       regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
       supports: s.supports,
       load_cases: s.loadCases,
       element_type: validatedMesh.element_type,
       solver_kind: s.solverKind,
       section_band: compileSectionBand(s.bandSection, promoted.diagnostics.bounds),
+      soft_springs: s.softSprings,
     });
     autoSwitchedJobRef.current = null;
     setActiveJobId(femJob.id);
@@ -249,6 +294,8 @@ export function Step4CalculateResults() {
     }
     setActiveJobId(null);
     pp.setProbeReading(null);
+    pp.clearMeasurePoints();
+    pp.setDeformedExtentSummary(null);
     setViewportMode("setup");
   };
 
@@ -332,7 +379,7 @@ export function Step4CalculateResults() {
               • Falta elegir al menos 1 cara fija (Paso 2)
             </button>
           )}
-          {!hasLoad && (
+          {totalLoads === 0 && (
             <button
               type="button"
               onClick={() => setWizardStep(3)}
@@ -341,24 +388,39 @@ export function Step4CalculateResults() {
               • Falta aplicar una fuerza o torque (Paso 3)
             </button>
           )}
+          {needsSecondWringLoad && (
+            <button
+              type="button"
+              onClick={() => setWizardStep(3)}
+              className="block w-full text-left text-amber-300 underline cursor-pointer"
+            >
+              {t("wringNeedsTwoLoads")}
+            </button>
+          )}
         </Card>
       )}
 
       {/* Primary Action Card */}
       <Card className="space-y-2.5">
-        <Button
-          className="w-full h-9 text-xs"
-          disabled={!canSubmit || busy}
-          onClick={() => void handleCalculateFem()}
-          data-testid="wizard-run-fem-btn"
-        >
-          <Play className="h-4 w-4" aria-hidden="true" />
-          <span>{busy ? "Calculando..." : t("calcFemBtn")}</span>
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            className="flex-1 h-9 text-xs"
+            disabled={!canSubmit || busy}
+            onClick={() => void handleCalculateFem()}
+            data-testid="wizard-run-fem-btn"
+          >
+            <Play className="h-4 w-4" aria-hidden="true" />
+            <span>{busy ? "Calculando..." : t("calcFemBtn")}</span>
+          </Button>
+          <HelpTip topic={t("calcFemBtn")} text={t("helpCalcFem")} />
+        </div>
 
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span>Peso objetivo TopOpt:</span>
+            <span className="flex items-center gap-1">
+              <span>Peso objetivo TopOpt:</span>
+              <HelpTip topic={t("targetVolume")} text={t("helpTargetVolume")} />
+            </span>
             <span className="font-mono-tech font-semibold">
               {(s.targetVolumeFraction * 100).toFixed(0)}%
             </span>
@@ -371,17 +433,20 @@ export function Step4CalculateResults() {
             onValueChange={([v]) => s.setTopOptField("targetVolumeFraction", v)}
             aria-label={t("targetVolume")}
           />
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-full"
-            disabled={!canSubmit || busy}
-            onClick={() => void handleCalculateTopOpt()}
-            data-testid="wizard-run-topopt-btn"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-            <span>{t("calcTopOptBtn")}</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1"
+              disabled={!canSubmit || busy}
+              onClick={() => void handleCalculateTopOpt()}
+              data-testid="wizard-run-topopt-btn"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <span>{t("calcTopOptBtn")}</span>
+            </Button>
+            <HelpTip topic={t("calcTopOptBtn")} text={t("helpCalcTopOpt")} />
+          </div>
         </div>
 
         {activeError && (
@@ -417,32 +482,42 @@ export function Step4CalculateResults() {
       {isFemCompleted && primaryLc && (
         <Card className="space-y-3" data-testid="wizard-fem-results-card">
           {safetyStatus && (
-            <div className="flex items-center justify-between">
-              <Badge variant={safetyStatus.variant}>
-                <safetyStatus.Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{safetyStatus.label}</span>
-              </Badge>
-              <span className="font-mono-tech text-xs font-semibold">
-                SF: {primaryLc.min_safety_factor.toFixed(2)}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <Badge variant={safetyStatus.variant}>
+                  <safetyStatus.Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{safetyStatus.label}</span>
+                </Badge>
+                <HelpTip topic={safetyStatus.label} text={t("helpSafetyStatus")} />
+              </div>
+              <div className="flex items-center gap-1 font-mono-tech text-xs font-semibold">
+                <span>SF: {primaryLc.min_safety_factor.toFixed(2)}</span>
+                <HelpTip topic="SF" text={t("helpSafetyFactor")} />
+              </div>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-2 text-[11px] rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2">
             <div>
-              <div className="text-[var(--text-muted)]">Tensión máx.</div>
+              <div className="flex items-center gap-1 text-[var(--text-muted)]">
+                <span>Tensión máx.</span>
+                <HelpTip topic="Tensión máx." text={t("helpMaxStress")} />
+              </div>
               <div className="font-mono-tech font-semibold text-xs">
                 {primaryLc.von_mises_stats.max_value.toFixed(1)}{" "}
                 {primaryLc.von_mises_stats.unit}
               </div>
-              {activeMaterial && (
+              {infillEst && activeMaterial && (
                 <div className="text-[10px] text-[var(--text-muted)]">
-                  Lím: {activeMaterial.yield_strength} {activeMaterial.stress_unit}
+                  Lím: {infillEst.effectiveYieldStrength.toFixed(1)} {activeMaterial.stress_unit}
                 </div>
               )}
             </div>
             <div>
-              <div className="text-[var(--text-muted)]">Deformación máx.</div>
+              <div className="flex items-center gap-1 text-[var(--text-muted)]">
+                <span>Deformación máx.</span>
+                <HelpTip topic="Deformación máx." text={t("helpMaxDeform")} />
+              </div>
               <div className="font-mono-tech font-semibold text-xs">
                 {primaryLc.displacement_stats.max_value.toPrecision(3)}{" "}
                 {primaryLc.displacement_stats.unit}
@@ -453,41 +528,83 @@ export function Step4CalculateResults() {
                   : `Visual ×${pp.lastAppliedScaleFactor.toFixed(1)}`}
               </div>
             </div>
+            {infillEst && (
+              <div className="col-span-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[10px]">
+                <span className="text-[var(--text-muted)]">
+                  {t("estimatedWeightLabel")} ({Math.round(infillEst.effectiveRelativeDensity * 100)}%):
+                </span>
+                <span className="font-mono-tech font-semibold text-emerald-300">
+                  {formatMass(infillEst.effectiveMassG)}
+                </span>
+              </div>
+            )}
+            {pp.deformedExtentSummary && (
+              <div className="col-span-2 flex items-center justify-between gap-1 border-t border-[var(--border-subtle)] pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
+                <span className="truncate">
+                  Medidas reales 1×: {pp.deformedExtentSummary.defSize[0].toFixed(2)} ×{" "}
+                  {pp.deformedExtentSummary.defSize[1].toFixed(2)} ×{" "}
+                  {pp.deformedExtentSummary.defSize[2].toFixed(2)}{" "}
+                  {pp.deformedExtentSummary.unit}
+                </span>
+                <HelpTip topic="Medidas reales 1×" text={t("helpDeformedDims")} />
+              </div>
+            )}
           </div>
 
           {isLargeDisplacement && (
             <div
               role="note"
-              className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200"
+              className="flex items-start justify-between gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-snug text-amber-200"
             >
-              {t("largeDisplacementWarn")}
+              <span>{t("largeDisplacementWarn")}</span>
+              <HelpTip topic="Deformación grande" text={t("helpLargeDisplacement")} />
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-1">
-            {(
-              [
-                ["von_mises", "Tensiones"],
-                ["displacement_magnitude", "Deformación"],
-                ["safety_factor", "Seguridad"],
-              ] as [ScalarFieldName, string][]
-            ).map(([field, label]) => (
-              <Button
-                key={field}
-                variant={pp.scalarField === field ? "default" : "secondary"}
-                size="sm"
-                onClick={() => pp.setScalarField(field)}
-              >
-                {label}
-              </Button>
-            ))}
+          {sf !== null && sf < 1.0 && (
+            <div
+              role="note"
+              data-testid="yield-exceeded-warn"
+              className="flex items-start justify-between gap-1.5 rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] leading-snug text-red-200"
+            >
+              <span>{t("yieldExceededWarn")}</span>
+              <HelpTip topic="Límite superado" text={t("helpYieldExceeded")} />
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+              <span>{t("colorMapTitle")}</span>
+              <HelpTip topic={t("colorMapTitle")} text={t("helpColorMapFields")} />
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ["von_mises", "Tensiones"],
+                  ["displacement_magnitude", "Deformación"],
+                  ["safety_factor", "Seguridad"],
+                ] as [ScalarFieldName, string][]
+              ).map(([field, label]) => (
+                <Button
+                  key={field}
+                  variant={pp.scalarField === field ? "default" : "secondary"}
+                  size="sm"
+                  onClick={() => pp.setScalarField(field)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
           </div>
 
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
             <div className="flex items-center justify-between">
-              <Label htmlFor={deformSwId} className="mb-0">
-                {t("showDeform")}
-              </Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor={deformSwId} className="mb-0">
+                  {t("showDeform")}
+                </Label>
+                <HelpTip topic={t("showDeform")} text={t("helpShowDeform")} />
+              </div>
               <Switch
                 id={deformSwId}
                 checked={pp.deformEnabled}
@@ -495,44 +612,79 @@ export function Step4CalculateResults() {
               />
             </div>
 
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <Label htmlFor={ghostSwId} className="mb-0">
+                  {t("showWireframeMesh")}
+                </Label>
+                <HelpTip topic={t("showWireframeMesh")} text={t("helpGhostWireframe")} />
+              </div>
+              <Switch
+                id={ghostSwId}
+                checked={pp.showGhostWireframe}
+                onCheckedChange={pp.setShowGhostWireframe}
+                data-testid="toggle-ghost-wireframe"
+              />
+            </div>
+
             {pp.deformEnabled && (
               <>
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor={exaggerateSwId} className="mb-0">
-                    {t("exaggerateDeform")}
-                  </Label>
-                  <Switch
-                    id={exaggerateSwId}
-                    checked={pp.deformMode === "auto"}
-                    onCheckedChange={(on) => pp.setDeformMode(on ? "auto" : "real")}
-                  />
-                </div>
-                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  {t("exaggerateHint")}
-                </p>
-
-                {pp.deformMode === "auto" && (
-                  <div>
-                    <div className="flex justify-between mb-0.5 text-[var(--text-muted)]">
-                      <span>Amplitud visual:</span>
-                      <span className="font-mono-tech">{pp.visualAmplitudePct}%</span>
+                <div className="space-y-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <span>{t("deformScale")}:</span>
+                      <HelpTip topic={t("deformScale")} text={t("helpExaggerateDeform")} />
                     </div>
-                    <Slider
-                      min={0}
-                      max={25}
-                      step={1}
-                      value={[pp.visualAmplitudePct]}
-                      onValueChange={([v]) => pp.setVisualAmplitudePct(v)}
-                      aria-label="Visual deformation amplitude"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      {pp.deformMode !== "real" && (
+                        <span className="font-mono-tech text-[10px] text-amber-300">
+                          ×{pp.lastAppliedScaleFactor.toFixed(1)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => pp.setDeformMode("real")}
+                        data-testid="deform-real-btn"
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                          pp.deformMode === "real"
+                            ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {t("deformReal")}
+                      </button>
+                    </div>
                   </div>
-                )}
+                  <Slider
+                    min={0}
+                    max={25}
+                    step={1}
+                    value={[pp.deformMode === "real" ? 0 : Math.max(1, pp.visualAmplitudePct)]}
+                    onValueChange={([v]) => {
+                      if (v <= 0) {
+                        pp.setDeformMode("real");
+                      } else {
+                        pp.setVisualAmplitudePct(v);
+                        pp.setDeformMode("auto");
+                      }
+                    }}
+                    aria-label={t("deformScale")}
+                    data-testid="deform-exaggeration-slider"
+                  />
+                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
+                    <span>{t("deformReal")}</span>
+                    <span>Exagerada →</span>
+                  </div>
+                </div>
 
                 {pp.activeTorsionAxis !== null && (
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor={rotationalSwId} className="mb-0">
-                      {t("rotationalWarpLabel")}
-                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor={rotationalSwId} className="mb-0">
+                        {t("rotationalWarpLabel")}
+                      </Label>
+                      <HelpTip topic={t("rotationalWarpLabel")} text={t("helpRotationalWarp")} />
+                    </div>
                     <Switch
                       id={rotationalSwId}
                       checked={pp.rotationalWarpEnabled}
@@ -542,9 +694,12 @@ export function Step4CalculateResults() {
                 )}
 
                 <div className="flex items-center justify-between">
-                  <Label htmlFor={animSwId} className="mb-0">
-                    {t("animateDeform")}
-                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor={animSwId} className="mb-0">
+                      {t("animateDeform")}
+                    </Label>
+                    <HelpTip topic={t("animateDeform")} text={t("helpAnimateDeform")} />
+                  </div>
                   <Switch
                     id={animSwId}
                     checked={pp.animateDeform}
@@ -577,16 +732,22 @@ export function Step4CalculateResults() {
               (−{topoptSummary.data.weight_savings.mass_reduction_percent.toFixed(1)}%)
             </div>
           )}
-          <Button
-            size="sm"
-            className="w-full"
-            disabled={!canSubmit || busy}
-            onClick={() => void handlePromoteAndValidateFem()}
-            data-testid="validate-optimized-fem-btn"
-          >
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t("validateOptimizedFemBtn")}</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              className="flex-1"
+              disabled={!canSubmit || busy}
+              onClick={() => void handlePromoteAndValidateFem()}
+              data-testid="validate-optimized-fem-btn"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("validateOptimizedFemBtn")}</span>
+            </Button>
+            <HelpTip
+              topic={t("validateOptimizedFemBtn")}
+              text={t("helpValidateOptimizedFem")}
+            />
+          </div>
           <Button
             variant="secondary"
             size="sm"

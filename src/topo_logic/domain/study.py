@@ -35,6 +35,7 @@ class SectionBandConfig:
     plane1_coord: float = 0.0
     plane2_coord: float = 1.0
     fix_lower_cap: bool = True
+    rigid_lower_cap: bool = False
     rigid_upper_cap: bool = True
     protect_outside_in_topopt: bool = True
     rigid_stiffness_factor: float = 500.0
@@ -117,12 +118,13 @@ class FemStudyConfig:
     element_type: ElementType = ElementType.H8
     solver_kind: SolverKind = SolverKind.AUTO
     section_band: SectionBandConfig | None = None
+    soft_springs: bool = False
 
     def __post_init__(self) -> None:
         if not self.geometry_id.strip():
             raise DomainValidationError("FemStudyConfig geometry_id must not be empty.")
         has_band_clamp = self.section_band is not None and self.section_band.fix_lower_cap
-        if not self.supports and not has_band_clamp:
+        if not self.supports and not has_band_clamp and not self.soft_springs:
             raise DomainValidationError("FemStudyConfig requires at least one SupportBC.")
         if not self.load_cases:
             raise DomainValidationError("FemStudyConfig requires at least one LoadCase.")

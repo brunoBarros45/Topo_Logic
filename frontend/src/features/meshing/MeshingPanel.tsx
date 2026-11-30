@@ -11,15 +11,24 @@ import type { ElementType, MeshQuality } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Input, Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/useT";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function MeshingPanel() {
   const t = useT();
-  const { activeProjectId, activeGeometryId, activeMeshId, setActiveMeshId, announce } =
-    useWorkspaceStore();
+  const {
+    activeProjectId,
+    activeGeometryId,
+    activeMeshId,
+    showMeshOverlay,
+    setActiveMeshId,
+    setShowMeshOverlay,
+    announce,
+  } = useWorkspaceStore();
 
   const healthQuery = useHealthQuery();
   const geometriesQuery = useGeometriesQuery(activeProjectId);
@@ -38,6 +47,7 @@ export function MeshingPanel() {
   const elemSizeId = useId();
   const qualityId = useId();
   const meshSelectId = useId();
+  const meshOverlayId = useId();
 
   useEffect(() => {
     if (!activeGeometry) return;
@@ -86,7 +96,10 @@ export function MeshingPanel() {
       <form onSubmit={handleGenerate} className="space-y-2.5">
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <Label htmlFor={elemTypeId}>{t("elementType")}</Label>
+            <div className="flex items-center gap-1 mb-0.5">
+              <Label htmlFor={elemTypeId} className="mb-0">{t("elementType")}</Label>
+              <HelpTip topic={t("elementType")} text={t("helpElementType")} />
+            </div>
             <NativeSelect
               id={elemTypeId}
               value={elementType}
@@ -98,7 +111,10 @@ export function MeshingPanel() {
             </NativeSelect>
           </div>
           <div>
-            <Label htmlFor={qualityId}>{t("meshQuality")}</Label>
+            <div className="flex items-center gap-1 mb-0.5">
+              <Label htmlFor={qualityId} className="mb-0">{t("meshQuality")}</Label>
+              <HelpTip topic={t("meshQuality")} text={t("helpMeshQuality")} />
+            </div>
             <NativeSelect
               id={qualityId}
               value={sizeMode === "manual" ? "manual" : quality}
@@ -183,6 +199,19 @@ export function MeshingPanel() {
             <span>Elems: {activeMesh.element_count}</span>
             <span>Surf Tris: {activeMesh.surface_triangle_count}</span>
             <span>Vol: {activeMesh.total_volume.toFixed(1)}</span>
+          </div>
+          <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1">
+              <Label htmlFor={meshOverlayId} className="mb-0">
+                {t("showMeshOverlay")}
+              </Label>
+              <HelpTip topic={t("showMeshOverlay")} text={t("helpMeshOverlay")} />
+            </div>
+            <Switch
+              id={meshOverlayId}
+              checked={showMeshOverlay}
+              onCheckedChange={setShowMeshOverlay}
+            />
           </div>
         </div>
       )}

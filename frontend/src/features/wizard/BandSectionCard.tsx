@@ -5,6 +5,7 @@ import { useGeometriesQuery } from "@/api/queries";
 import type { BandAxis } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -15,7 +16,8 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 export function BandSectionCard() {
   const t = useT();
   const { activeProjectId, activeGeometryId, setViewportMode } = useWorkspaceStore();
-  const { bandSection, unitSystem, setBandSection } = useStudyBuilderStore();
+  const { bandSection, unitSystem, setBandSection, setSoftSprings } =
+    useStudyBuilderStore();
 
   const geometriesQuery = useGeometriesQuery(activeProjectId);
   const activeGeometry =
@@ -23,6 +25,7 @@ export function BandSectionCard() {
 
   const toggleId = useId();
   const fixLowerId = useId();
+  const rigidLowerId = useId();
   const rigidUpperId = useId();
   const protectTopOptId = useId();
 
@@ -36,16 +39,21 @@ export function BandSectionCard() {
   const h2 = lo + bandSection.plane2Ratio * span;
   const bandHeight = Math.max(h2 - h1, 0);
 
+  const isWringBand = !bandSection.fixLowerCap;
+
   return (
     <Card className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <Label
-          htmlFor={toggleId}
-          className="mb-0 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
-        >
-          <Layers className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-          <CardTitle className="text-xs">{t("bandSectionTitle")}</CardTitle>
-        </Label>
+        <div className="flex items-center gap-1">
+          <Label
+            htmlFor={toggleId}
+            className="mb-0 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+          >
+            <Layers className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            <CardTitle className="text-xs">{t("bandSectionTitle")}</CardTitle>
+          </Label>
+          <HelpTip topic={t("bandSectionTitle")} text={t("helpBandSection")} />
+        </div>
         <Switch
           id={toggleId}
           checked={bandSection.enabled}
@@ -60,11 +68,57 @@ export function BandSectionCard() {
       {bandSection.enabled && (
         <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
           <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-            Definí 2 planos paralelos: la base queda fija, el cabezal superior transmite carga rígida y solo se deforma u optimiza la franja central.
+            Definí 2 planos paralelos: aislá la deformación o la optimización en la franja central, ya sea con base fija o estrujando ambos extremos.
           </p>
 
+          <div className="space-y-1">
+            <div className="flex items-center gap-1 text-[var(--text-muted)]">
+              <span>Modo de franja:</span>
+              <HelpTip topic={t("bandModeWring")} text={t("helpBandMode")} />
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={!isWringBand ? "default" : "outline"}
+                className="h-7 text-[11px]"
+                onClick={() => {
+                  setBandSection({
+                    fixLowerCap: true,
+                    rigidLowerCap: false,
+                    rigidUpperCap: true,
+                  });
+                  setSoftSprings(false);
+                }}
+                data-testid="band-mode-fixed-btn"
+              >
+                {t("bandModeFixed")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={isWringBand ? "default" : "outline"}
+                className="h-7 text-[11px]"
+                onClick={() => {
+                  setBandSection({
+                    fixLowerCap: false,
+                    rigidLowerCap: true,
+                    rigidUpperCap: true,
+                  });
+                  setSoftSprings(true);
+                }}
+                data-testid="band-mode-wring-btn"
+              >
+                {t("bandModeWring")}
+              </Button>
+            </div>
+          </div>
+
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-muted)]">Eje de corte:</span>
+            <div className="flex items-center gap-1 text-[var(--text-muted)]">
+              <span>Eje de corte:</span>
+              <HelpTip topic="Eje de corte" text={t("helpBandAxis")} />
+            </div>
             <div className="grid grid-cols-3 gap-1">
               {(["X", "Y", "Z"] as BandAxis[]).map((ax) => (
                 <Button
@@ -84,7 +138,10 @@ export function BandSectionCard() {
 
           <div>
             <div className="flex items-center justify-between mb-0.5">
-              <span className="text-emerald-400 font-medium">{t("bandPlane1")}:</span>
+              <span className="flex items-center gap-1 text-emerald-400 font-medium">
+                <span>{t("bandPlane1")}:</span>
+                <HelpTip topic={t("bandPlane1")} text={t("helpBandPlane1")} />
+              </span>
               <span className="font-mono-tech">
                 {Math.round(bandSection.plane1Ratio * 100)}%
                 {bounds ? ` (${h1.toFixed(1)} ${unitLen})` : ""}
@@ -103,7 +160,10 @@ export function BandSectionCard() {
 
           <div>
             <div className="flex items-center justify-between mb-0.5">
-              <span className="text-amber-400 font-medium">{t("bandPlane2")}:</span>
+              <span className="flex items-center gap-1 text-amber-400 font-medium">
+                <span>{t("bandPlane2")}:</span>
+                <HelpTip topic={t("bandPlane2")} text={t("helpBandPlane2")} />
+              </span>
               <span className="font-mono-tech">
                 {Math.round(bandSection.plane2Ratio * 100)}%
                 {bounds ? ` (${h2.toFixed(1)} ${unitLen})` : ""}
@@ -127,30 +187,58 @@ export function BandSectionCard() {
           )}
 
           <div className="space-y-1.5 pt-1 text-[10px]">
-            <div className="flex items-center justify-between">
-              <Label htmlFor={fixLowerId} className="mb-0">
-                Fijar zona inferior (FEM)
-              </Label>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor={fixLowerId} className="mb-0">
+                  Fijar zona inferior (FEM)
+                </Label>
+                <HelpTip topic="Fijar zona inferior (FEM)" text={t("helpBandFixLower")} />
+              </div>
               <Switch
                 id={fixLowerId}
                 checked={bandSection.fixLowerCap}
-                onCheckedChange={(fixLowerCap) => setBandSection({ fixLowerCap })}
+                onCheckedChange={(fixLowerCap) => {
+                  setBandSection({
+                    fixLowerCap,
+                    rigidLowerCap: !fixLowerCap ? true : bandSection.rigidLowerCap,
+                  });
+                  setSoftSprings(!fixLowerCap);
+                }}
               />
             </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor={rigidUpperId} className="mb-0">
-                Cabezal rígido superior (FEM)
-              </Label>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor={rigidLowerId} className="mb-0">
+                  {t("rigidLowerCapLabel")}
+                </Label>
+                <HelpTip topic={t("rigidLowerCapLabel")} text={t("helpBandRigidLower")} />
+              </div>
+              <Switch
+                id={rigidLowerId}
+                checked={bandSection.rigidLowerCap}
+                onCheckedChange={(rigidLowerCap) => setBandSection({ rigidLowerCap })}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor={rigidUpperId} className="mb-0">
+                  Cabezal rígido superior (FEM)
+                </Label>
+                <HelpTip topic="Cabezal rígido superior (FEM)" text={t("helpBandRigidUpper")} />
+              </div>
               <Switch
                 id={rigidUpperId}
                 checked={bandSection.rigidUpperCap}
                 onCheckedChange={(rigidUpperCap) => setBandSection({ rigidUpperCap })}
               />
             </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor={protectTopOptId} className="mb-0">
-                Proteger tapas en TopOpt
-              </Label>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor={protectTopOptId} className="mb-0">
+                  Proteger tapas en TopOpt
+                </Label>
+                <HelpTip topic="Proteger tapas en TopOpt" text={t("helpBandProtectTopOpt")} />
+              </div>
               <Switch
                 id={protectTopOptId}
                 checked={bandSection.protectOutsideInTopOpt}

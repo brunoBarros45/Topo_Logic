@@ -40,8 +40,8 @@ function ForceArrowGlyph({
 }) {
   const dir = useMemo(() => normalizeVec3(direction, [0, 0, -1]), [direction]);
   const quat = useMemo(() => quatFromUpTo(dir), [dir]);
-  const shaftLen = scale * 0.9;
-  const headLen = scale * 0.35;
+  const shaftLen = scale * 0.92;
+  const headLen = scale * 0.34;
   const totalLen = shaftLen + headLen;
 
   // If inward (e.g. compression), tip touches face centroid; otherwise base starts at centroid
@@ -56,12 +56,18 @@ function ForceArrowGlyph({
   return (
     <group position={groupPos} quaternion={quat}>
       <mesh position={[0, shaftLen * 0.5, 0]}>
-        <cylinderGeometry args={[scale * 0.055, scale * 0.055, shaftLen, 12]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} />
+        <cylinderGeometry args={[scale * 0.02, scale * 0.02, shaftLen, 12]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.2}
+          transparent
+          opacity={0.85}
+        />
       </mesh>
       <mesh position={[0, shaftLen + headLen * 0.5, 0]}>
-        <coneGeometry args={[scale * 0.14, headLen, 16]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.35} />
+        <coneGeometry args={[scale * 0.125, headLen, 16]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} />
       </mesh>
     </group>
   );
@@ -86,30 +92,65 @@ function TorqueRingGlyph({
   }, [axis]);
 
   const r = Math.max(radius, 0.5);
-  const tube = r * 0.07;
-  const coneDir = useMemo<[number, number, number]>(
-    () => (clockwiseSign >= 0 ? [0, 1, 0] : [0, -1, 0]),
-    [clockwiseSign],
-  );
-  const headQuat = useMemo(() => quatFromUpTo(coneDir), [coneDir]);
-  const oppHeadQuat = useMemo(
-    () => quatFromUpTo([-coneDir[0], -coneDir[1], -coneDir[2]]),
-    [coneDir],
-  );
+  const tube = r * 0.022;
+  const arcSpan = Math.PI * 0.72;
+  const tipAngle1 = clockwiseSign >= 0 ? arcSpan : 0;
+  const tipAngle2 = clockwiseSign >= 0 ? Math.PI + arcSpan : Math.PI;
+
+  const headQuat1 = useMemo(() => {
+    const dir: [number, number, number] =
+      clockwiseSign >= 0
+        ? [-Math.sin(tipAngle1), Math.cos(tipAngle1), 0]
+        : [Math.sin(tipAngle1), -Math.cos(tipAngle1), 0];
+    return quatFromUpTo(dir);
+  }, [clockwiseSign, tipAngle1]);
+
+  const headQuat2 = useMemo(() => {
+    const dir: [number, number, number] =
+      clockwiseSign >= 0
+        ? [-Math.sin(tipAngle2), Math.cos(tipAngle2), 0]
+        : [Math.sin(tipAngle2), -Math.cos(tipAngle2), 0];
+    return quatFromUpTo(dir);
+  }, [clockwiseSign, tipAngle2]);
+
+  const tipRadius = r * 0.088;
+  const tipHeight = r * 0.24;
 
   return (
     <group position={origin} quaternion={quat}>
       <mesh rotation={[0, 0, 0]}>
-        <torusGeometry args={[r, tube, 12, 36, Math.PI * 1.55]} />
-        <meshStandardMaterial color="#a855f7" emissive="#a855f7" emissiveIntensity={0.35} />
+        <torusGeometry args={[r, tube, 10, 32, arcSpan]} />
+        <meshStandardMaterial
+          color="#9333ea"
+          emissive="#7e22ce"
+          emissiveIntensity={0.25}
+          transparent
+          opacity={0.78}
+        />
       </mesh>
-      <mesh position={[r, 0, 0]} quaternion={headQuat}>
-        <coneGeometry args={[tube * 2.4, tube * 6.0, 14]} />
-        <meshStandardMaterial color="#c084fc" emissive="#a855f7" emissiveIntensity={0.4} />
+      <mesh rotation={[0, 0, Math.PI]}>
+        <torusGeometry args={[r, tube, 10, 32, arcSpan]} />
+        <meshStandardMaterial
+          color="#9333ea"
+          emissive="#7e22ce"
+          emissiveIntensity={0.25}
+          transparent
+          opacity={0.78}
+        />
       </mesh>
-      <mesh position={[-r, 0, 0]} quaternion={oppHeadQuat}>
-        <coneGeometry args={[tube * 2.4, tube * 6.0, 14]} />
-        <meshStandardMaterial color="#c084fc" emissive="#a855f7" emissiveIntensity={0.4} />
+      <mesh
+        position={[r * Math.cos(tipAngle1), r * Math.sin(tipAngle1), 0]}
+        quaternion={headQuat1}
+      >
+        <coneGeometry args={[tipRadius, tipHeight, 16]} />
+        <meshStandardMaterial color="#e879f9" emissive="#c084fc" emissiveIntensity={0.45} />
+      </mesh>
+      <mesh
+        position={[r * Math.cos(tipAngle2), r * Math.sin(tipAngle2), 0]}
+        quaternion={headQuat2}
+      >
+        <coneGeometry args={[tipRadius, tipHeight, 16]} />
+        <meshStandardMaterial color="#e879f9" emissive="#c084fc" emissiveIntensity={0.45} />
       </mesh>
     </group>
   );

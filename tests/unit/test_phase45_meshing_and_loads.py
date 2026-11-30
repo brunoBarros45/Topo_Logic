@@ -584,3 +584,363 @@ def test_topopt_section_band_protects_outside_caps_as_solid() -> None:
         densities = np.asarray(zf["densities_phys"], dtype=np.float64)
     assert np.all(densities[outside] >= 0.99)
     assert float(np.mean(densities[~outside])) < 0.70
+
+
+def test_fem_soft_springs_counter_torsion_twists_both_ends_oppositely() -> None:
+    """Free-body soft_springs + opposing end torques twist +Z and -Z in opposite directions."""
+    from topo_logic.domain import (
+        BandAxis,
+        BoundaryRegion,
+        FemStudyConfig,
+        IsotropicMaterial,
+        LoadCase,
+        PlaneSelector,
+        SectionBandConfig,
+        SolverKind,
+        TorqueLoad,
+        UnitSystem,
+    )
+    from topo_logic.infrastructure.fem import StaticFemSolver
+
+    cyl = trimesh.creation.cylinder(radius=6.0, height=24.0, sections=24)
+    cyl.apply_translation((0.0, 0.0, 12.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cyl),
+        geometry_id="geom-wring",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Aluminum",
+        youngs_modulus=69_000.0,
+        poissons_ratio=0.33,
+        yield_strength=276.0,
+        density=2.7e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    band = SectionBandConfig(
+        axis=BandAxis.Z,
+        plane1_coord=4.0,
+        plane2_coord=20.0,
+        fix_lower_cap=False,
+        rigid_lower_cap=True,
+        rigid_upper_cap=True,
+    )
+    study = FemStudyConfig(
+        geometry_id="geom-wring",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="top-cap",
+                name="Top",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 24.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+            BoundaryRegion(
+                id="bot-cap",
+                name="Bot",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+        ),
+        supports=(),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Counter Torsion",
+                loads=(
+                    TorqueLoad(
+                        region_id="top-cap",
+                        torque_magnitude=10_000.0,
+                        axis=(0.0, 0.0, 1.0),
+                        origin=(0.0, 0.0, 12.0),
+                    ),
+                    TorqueLoad(
+                        region_id="bot-cap",
+                        torque_magnitude=-10_000.0,
+                        axis=(0.0, 0.0, 1.0),
+                        origin=(0.0, 0.0, 12.0),
+                    ),
+                ),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+        section_band=band,
+        soft_springs=True,
+    )
+    summary, bundle = StaticFemSolver().run_static_analysis(
+        job_id="job-wring-fem",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    lc = summary.load_case_results[0]
+    assert lc.equilibrium.is_balanced
+    assert lc.von_mises_stats.max_value > 0.0
+
+    mesh = deserialize_volume_mesh(mesh_payload)
+    with np.load(io.BytesIO(bundle), allow_pickle=False) as zf:
+        disp = np.asarray(zf["lc-1__displacement"], dtype=np.float64)
+    r_xy = np.hypot(mesh.nodes[:, 0], mesh.nodes[:, 1])
+    outer = r_xy > 3.5
+    top_nodes = (mesh.nodes[:, 2] >= 23.0) & outer
+    bot_nodes = (mesh.nodes[:, 2] <= 1.0) & outer
+    mid_nodes = (np.abs(mesh.nodes[:, 2] - 12.0) <= 1.2) & outer
+
+    # Tangential displacement u_theta = (-y * ux + x * uy) / r
+    u_theta = (-mesh.nodes[:, 1] * disp[:, 0] + mesh.nodes[:, 0] * disp[:, 1]) / np.maximum(
+        r_xy, 1e-6
+    )
+    mean_top_ut = float(np.mean(u_theta[top_nodes]))
+    mean_bot_ut = float(np.mean(u_theta[bot_nodes]))
+    mean_mid_ut = float(np.mean(u_theta[mid_nodes]))
+
+    assert mean_top_ut > 1e-4
+    assert mean_bot_ut < -1e-4
+    assert abs(mean_mid_ut) < 0.25 * mean_top_ut
+
+
+def test_topopt_soft_springs_counter_torsion_converges() -> None:
+    """SIMP TopOpt runs cleanly with soft_springs=True (no fixed support) and protects both caps."""
+    from topo_logic.domain import (
+        BandAxis,
+        BoundaryRegion,
+        FilterKind,
+        OptimizerKind,
+        PlaneSelector,
+        SectionBandConfig,
+        TopOptStudyConfig,
+        TorqueLoad,
+    )
+    from topo_logic.infrastructure.topopt import SimpTopologyOptimizer
+
+    cyl = trimesh.creation.cylinder(radius=6.0, height=24.0, sections=20)
+    cyl.apply_translation((0.0, 0.0, 12.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cyl),
+        geometry_id="geom-wring-topopt",
+        element_type=ElementType.H8,
+        target_element_size=2.0,
+    )
+    material = IsotropicMaterial(
+        name="Steel",
+        youngs_modulus=205_000.0,
+        poissons_ratio=0.29,
+        yield_strength=350.0,
+        density=7.87e-9,
+        unit_system=UnitSystem.MM_N_MPA,
+    )
+    band = SectionBandConfig(
+        axis=BandAxis.Z,
+        plane1_coord=5.0,
+        plane2_coord=19.0,
+        fix_lower_cap=False,
+        rigid_lower_cap=True,
+        rigid_upper_cap=True,
+        protect_outside_in_topopt=True,
+    )
+    fem_cfg = FemStudyConfig(
+        geometry_id="geom-wring-topopt",
+        material=material,
+        regions=(
+            BoundaryRegion(
+                id="top-cap",
+                name="Top",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 24.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+            BoundaryRegion(
+                id="bot-cap",
+                name="Bot",
+                selector=PlaneSelector(
+                    point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.25
+                ),
+            ),
+        ),
+        supports=(),
+        load_cases=(
+            LoadCase(
+                id="lc-1",
+                name="Counter Torsion",
+                loads=(
+                    TorqueLoad(region_id="top-cap", torque_magnitude=8000.0, axis=(0.0, 0.0, 1.0)),
+                    TorqueLoad(region_id="bot-cap", torque_magnitude=-8000.0, axis=(0.0, 0.0, 1.0)),
+                ),
+            ),
+        ),
+        element_type=ElementType.H8,
+        solver_kind=SolverKind.AUTO,
+        section_band=band,
+        soft_springs=True,
+    )
+    study = TopOptStudyConfig(
+        fem_config=fem_cfg,
+        target_volume_fraction=0.5,
+        filter_kind=FilterKind.CONE_DENSITY,
+        optimizer_kind=OptimizerKind.OC,
+        max_iterations=6,
+    )
+    _, density_payload = SimpTopologyOptimizer().run_optimization(
+        job_id="job-wring-topopt",
+        mesh_payload=mesh_payload,
+        study=study,
+        cancellation_token=ThreadingCancellationToken(),
+        on_iteration=lambda _ev: None,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+    centers_z = mesh.nodes[mesh.elements, 2].mean(axis=1)
+    outside = (centers_z <= 5.0) | (centers_z >= 19.0)
+    with np.load(io.BytesIO(density_payload), allow_pickle=False) as zf:
+        densities = np.asarray(zf["densities_phys"], dtype=np.float64)
+    assert np.all(densities[outside] >= 0.99)
+    assert float(np.mean(densities[~outside])) < 0.80
+
+
+def test_material_with_infill_scales_stiffness_strength_and_density_gibson_ashby() -> None:
+    """Partial 3D-print infill scales Young's modulus, yield strength, and density consistently."""
+    from topo_logic.domain import MATERIAL_PRESETS_MM, InfillPattern
+
+    pla = MATERIAL_PRESETS_MM["pla_generic"]
+    assert pla.with_infill(1.0) is pla
+
+    pla_20 = pla.with_infill(0.20, InfillPattern.GYROID)
+    assert pla_20.youngs_modulus == pytest.approx(pla.youngs_modulus * (0.20**2.00))
+    assert pla_20.yield_strength == pytest.approx(pla.yield_strength * (0.20**1.50))
+    assert pla_20.density == pytest.approx(pla.density * 0.20)
+    assert "20% gyroid" in pla_20.name
+
+    petg = MATERIAL_PRESETS_MM["petg_generic"]
+    assert petg.with_infill(0.15, InfillPattern.GYROID, shell_fraction=1.0) is petg
+    e_core = petg.youngs_modulus * (0.15**2.00)
+    petg_walled = petg.with_infill(0.15, InfillPattern.GYROID, shell_fraction=0.455)
+    assert e_core < petg_walled.youngs_modulus < 200.0
+    assert petg_walled.yield_strength < 8.0
+    assert petg_walled.density == pytest.approx(petg.density * (0.455 + 0.545 * 0.15))
+
+
+def test_fem_pla_20_percent_infill_deforms_much_more_than_solid() -> None:
+    """A small PLA cube at 20% infill under 70 kg compression deforms >8x more than 100% solid."""
+    from topo_logic.domain import (
+        MATERIAL_PRESETS_MM,
+        BoundaryRegion,
+        FemStudyConfig,
+        ForceLoad,
+        InfillPattern,
+        LoadCase,
+        PlaneSelector,
+        SolverKind,
+        SupportBC,
+        SupportType,
+    )
+    from topo_logic.infrastructure.fem import StaticFemSolver
+
+    cube = trimesh.creation.box(extents=(20.0, 20.0, 20.0))
+    cube.apply_translation((10.0, 10.0, 10.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(cube),
+        geometry_id="geom-pla-infill",
+        element_type=ElementType.H8,
+        target_element_size=5.0,
+    )
+    pla = MATERIAL_PRESETS_MM["pla_generic"]
+    regions = (
+        BoundaryRegion(
+            id="base",
+            name="Base",
+            selector=PlaneSelector(point=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=0.1),
+        ),
+        BoundaryRegion(
+            id="top",
+            name="Top",
+            selector=PlaneSelector(
+                point=(0.0, 0.0, 20.0), normal=(0.0, 0.0, 1.0), tolerance=0.1
+            ),
+        ),
+    )
+    supports = (SupportBC(region_id="base", support_type=SupportType.FIXED),)
+    load_cases = (
+        LoadCase(
+            id="lc-1",
+            name="70kg Compression",
+            loads=(ForceLoad(region_id="top", force_vector=(0.0, 0.0, -686.4655)),),
+        ),
+    )
+
+    summary_solid, _ = StaticFemSolver().run_static_analysis(
+        job_id="job-pla-100",
+        mesh_payload=mesh_payload,
+        study=FemStudyConfig(
+            geometry_id="geom-pla-infill",
+            material=pla,
+            regions=regions,
+            supports=supports,
+            load_cases=load_cases,
+            element_type=ElementType.H8,
+            solver_kind=SolverKind.AUTO,
+        ),
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    summary_infill, _ = StaticFemSolver().run_static_analysis(
+        job_id="job-pla-20",
+        mesh_payload=mesh_payload,
+        study=FemStudyConfig(
+            geometry_id="geom-pla-infill",
+            material=pla.with_infill(0.20, InfillPattern.GYROID),
+            regions=regions,
+            supports=supports,
+            load_cases=load_cases,
+            element_type=ElementType.H8,
+            solver_kind=SolverKind.AUTO,
+        ),
+        cancellation_token=ThreadingCancellationToken(),
+    )
+    u_solid = summary_solid.load_case_results[0].displacement_stats.max_value
+    u_infill = summary_infill.load_case_results[0].displacement_stats.max_value
+    assert u_infill > 20.0 * u_solid
+
+
+def test_surface_patch_selector_fixes_100_percent_of_planar_face_nodes_without_sidewall_leak() -> (
+    None
+):
+    """Coplanar SurfacePatchSelector fixes 100% of nodes on z=0 with zero sidewall leak."""
+    from topo_logic.domain import BoundaryRegion, SurfacePatchSelector
+    from topo_logic.infrastructure.fem.boundary_conditions import resolve_regions
+    from topo_logic.infrastructure.mesh.volume_mesh import deserialize_volume_mesh
+
+    box = trimesh.creation.box(extents=(40.0, 20.0, 10.0))
+    box.apply_translation((20.0, 10.0, 5.0))
+    _, mesh_payload = VoxelH8Mesher().generate_volume_mesh(
+        _export_stl(box),
+        geometry_id="geom-planar-100",
+        element_type=ElementType.H8,
+        target_element_size=2.5,
+    )
+    mesh = deserialize_volume_mesh(mesh_payload)
+
+    xs = np.linspace(0.0, 40.0, 17)
+    ys = np.linspace(0.0, 20.0, 9)
+    sample_pts = tuple((float(x), float(y), 0.0) for x in xs for y in ys)
+    sample_nrms = tuple((0.0, 0.0, -1.0) for _ in sample_pts)
+
+    reg = BoundaryRegion(
+        id="bottom",
+        name="Bottom",
+        selector=SurfacePatchSelector(
+            sample_points=sample_pts,
+            sample_normals=sample_nrms,
+            search_radius=3.5,
+        ),
+    )
+    resolved = resolve_regions(mesh, (reg,))["bottom"]
+    selected_nodes = set(resolved.node_indices.tolist())
+
+    expected_z0_nodes = set(np.flatnonzero(mesh.nodes[:, 2] < 1e-6).tolist())
+    assert len(expected_z0_nodes) > 0
+    assert expected_z0_nodes.issubset(selected_nodes)
+    assert np.all(mesh.nodes[resolved.node_indices, 2] < 1e-6)
+
+

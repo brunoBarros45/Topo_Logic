@@ -9,13 +9,16 @@ import {
   useMeshesQuery,
   useUploadGeometryMutation,
 } from "@/api/queries";
-import type { ElementType, MeshQuality, UnitSystem } from "@/api/types";
+import type { ElementType, InfillPattern, MeshQuality, UnitSystem } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { computeInfillEstimate, formatMass } from "@/engine/infillModel";
 import { useT } from "@/i18n/useT";
 import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
@@ -46,8 +49,14 @@ export function Step1ModelMaterial() {
 
   const unitSystem = useStudyBuilderStore((s) => s.unitSystem);
   const materialPresetId = useStudyBuilderStore((s) => s.materialPresetId);
+  const infillPercent = useStudyBuilderStore((s) => s.infillPercent);
+  const shellThicknessMm = useStudyBuilderStore((s) => s.shellThicknessMm);
+  const infillPattern = useStudyBuilderStore((s) => s.infillPattern);
   const setStudyUnitSystem = useStudyBuilderStore((s) => s.setUnitSystem);
   const setMaterialPresetId = useStudyBuilderStore((s) => s.setMaterialPresetId);
+  const setInfillPercent = useStudyBuilderStore((s) => s.setInfillPercent);
+  const setShellThicknessMm = useStudyBuilderStore((s) => s.setShellThicknessMm);
+  const setInfillPattern = useStudyBuilderStore((s) => s.setInfillPattern);
   const resetStudy = useStudyBuilderStore((s) => s.resetStudy);
 
   const healthQuery = useHealthQuery();
@@ -66,6 +75,29 @@ export function Step1ModelMaterial() {
 
   const geometries = useMemo(() => geometriesQuery.data ?? [], [geometriesQuery.data]);
   const activeGeometry = geometries.find((g) => g.id === activeGeometryId) ?? null;
+  const activeMaterial =
+    (materialsQuery.data ?? []).find((m) => m.id === materialPresetId) ?? null;
+  const infillEst = useMemo(() => {
+    if (!activeGeometry || !activeMaterial) return null;
+    return computeInfillEstimate({
+      volume: activeGeometry.diagnostics.volume,
+      surfaceArea: activeGeometry.diagnostics.surface_area,
+      unitSystem,
+      densityKgM3: activeMaterial.density_kg_m3,
+      youngsModulus: activeMaterial.youngs_modulus,
+      yieldStrength: activeMaterial.yield_strength,
+      infillPercent,
+      shellThicknessMm,
+      pattern: infillPattern,
+    });
+  }, [
+    activeGeometry,
+    activeMaterial,
+    unitSystem,
+    infillPercent,
+    shellThicknessMm,
+    infillPattern,
+  ]);
 
   const meshes = useMemo(
     () =>
@@ -74,7 +106,8 @@ export function Step1ModelMaterial() {
       ),
     [meshesQuery.data, activeGeometryId],
   );
-  const activeMesh = meshes.find((m) => m.id === activeMeshId) ?? null;
+  const activeMesh =
+    meshes.find((m) => m.id === activeMeshId && m.geometry_id === activeGeometryId) ?? null;
 
   const runAutoMesh = async (
     geometryId: string,
@@ -87,6 +120,7 @@ export function Step1ModelMaterial() {
         elementType: elType,
         quality,
       });
+      if (useWorkspaceStore.getState().activeGeometryId !== geometryId) return;
       setActiveMeshId(created.id);
       announce(`${t("meshSectionTitle")}: ${created.element_count} ${created.element_type}`);
     } catch {
@@ -97,6 +131,7 @@ export function Step1ModelMaterial() {
           elementType: "H8",
           quality,
         });
+        if (useWorkspaceStore.getState().activeGeometryId !== geometryId) return;
         setActiveMeshId(fallback.id);
       }
     }
@@ -113,6 +148,8 @@ export function Step1ModelMaterial() {
     resetStudy();
     const pp = usePostProcessStore.getState();
     pp.setProbeReading(null);
+    pp.clearMeasurePoints();
+    pp.setDeformedExtentSummary(null);
     pp.setActiveLoadCaseId(null);
     pp.setActiveTorsionAxis(null);
     setActiveGeometryId(uploaded.id);
@@ -141,7 +178,10 @@ export function Step1ModelMaterial() {
       {/* 1. Drag & Drop Geometry */}
       <Card className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle>{t("uploadTitle")}</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle>{t("uploadTitle")}</CardTitle>
+            <HelpTip topic={t("unitSystem")} text={t("helpUnitSystem")} />
+          </div>
           <div className="w-32">
             <label htmlFor={unitSelectId} className="visually-hidden">
               {t("unitSystem")}
@@ -263,7 +303,10 @@ export function Step1ModelMaterial() {
       {/* 2. Scale-Invariant Mesh Quality Presets */}
       <Card className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <CardTitle>{t("meshQuality")}</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle>{t("meshQuality")}</CardTitle>
+            <HelpTip topic={t("meshQuality")} text={t("helpMeshQuality")} />
+          </div>
           <Badge variant="info">
             <Box className="h-3 w-3" aria-hidden="true" />
             <span>{preferredElement}</span>
@@ -298,9 +341,12 @@ export function Step1ModelMaterial() {
               )}
             </div>
             <div className="flex items-center justify-between">
-              <Label htmlFor={meshToggleId} className="mb-0">
-                {t("showMeshOverlay")}
-              </Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor={meshToggleId} className="mb-0">
+                  {t("showMeshOverlay")}
+                </Label>
+                <HelpTip topic={t("showMeshOverlay")} text={t("helpMeshOverlay")} />
+              </div>
               <Switch
                 id={meshToggleId}
                 checked={showMeshOverlay}
@@ -313,7 +359,10 @@ export function Step1ModelMaterial() {
 
       {/* 3. Material Cards */}
       <Card className="space-y-2">
-        <CardTitle>{t("materialTitle")}</CardTitle>
+        <div className="flex items-center gap-1">
+          <CardTitle>{t("materialTitle")}</CardTitle>
+          <HelpTip topic={t("materialTitle")} text={t("helpMaterial")} />
+        </div>
         <div className="grid grid-cols-1 gap-1.5">
           {(materialsQuery.data ?? []).map((mat) => {
             const active = mat.id === materialPresetId;
@@ -335,6 +384,132 @@ export function Step1ModelMaterial() {
               </button>
             );
           })}
+        </div>
+
+        {/* Infill / Internal Density & Estimated Printed Weight */}
+        <div
+          className="space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 text-[11px]"
+          data-testid="infill-control-card"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 font-semibold">
+              <span>{t("infillTitle")}</span>
+              <HelpTip topic={t("infillTitle")} text={t("helpInfill")} />
+            </span>
+            <Badge variant={infillPercent < 100 ? "warning" : "info"}>
+              {infillPercent}%
+            </Badge>
+          </div>
+
+          <Slider
+            min={5}
+            max={100}
+            step={5}
+            value={[infillPercent]}
+            onValueChange={([v]) => setInfillPercent(v)}
+            aria-label={t("infillTitle")}
+            data-testid="infill-slider"
+          />
+
+          <div className="grid grid-cols-5 gap-1">
+            {[15, 20, 40, 60, 100].map((pct) => (
+              <Button
+                key={pct}
+                type="button"
+                size="sm"
+                variant={infillPercent === pct ? "default" : "outline"}
+                className="h-6 px-1 text-[10px]"
+                onClick={() => setInfillPercent(pct)}
+                data-testid={`infill-preset-${pct}`}
+              >
+                {pct}%
+              </Button>
+            ))}
+          </div>
+
+          {infillPercent < 100 && (
+            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                  <span>{t("infillPatternLabel")}:</span>
+                  <HelpTip topic={t("infillPatternLabel")} text={t("helpInfillPattern")} />
+                </span>
+                <NativeSelect
+                  value={infillPattern}
+                  aria-label={t("infillPatternLabel")}
+                  onChange={(e) => setInfillPattern(e.target.value as InfillPattern)}
+                  className="h-6 w-28 text-[10px]"
+                >
+                  <option value="gyroid">Giroide</option>
+                  <option value="grid">Rejilla</option>
+                  <option value="honeycomb">Panal</option>
+                </NativeSelect>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center gap-1 text-[var(--text-muted)]">
+                  <span>{t("infillWallsLabel")}:</span>
+                  <HelpTip topic={t("infillWallsLabel")} text={t("helpInfillWalls")} />
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    [0, "0 mm"],
+                    [0.8, "0.8 mm"],
+                    [1.2, "1.2 mm"],
+                    [2.0, "2.0 mm"],
+                  ].map(([mm, label]) => (
+                    <Button
+                      key={mm}
+                      type="button"
+                      size="sm"
+                      variant={shellThicknessMm === mm ? "default" : "outline"}
+                      className="h-6 px-1 text-[10px]"
+                      onClick={() => setShellThicknessMm(Number(mm))}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {infillEst && activeMaterial && (
+            <div
+              className="rounded border border-emerald-500/35 bg-emerald-500/10 p-2 space-y-0.5 text-[10px]"
+              data-testid="part-weight-summary"
+            >
+              <div className="flex items-center justify-between font-semibold text-emerald-300">
+                <span>{t("estimatedWeightLabel")}:</span>
+                <span className="font-mono-tech text-xs">
+                  {formatMass(infillEst.effectiveMassG)}
+                </span>
+              </div>
+              {infillPercent < 100 && (
+                <div className="flex items-center justify-between text-[var(--text-muted)]">
+                  <span>
+                    Densidad ef.: {Math.round(infillEst.effectiveRelativeDensity * 100)}%
+                  </span>
+                  <span className="font-mono-tech">
+                    vs {formatMass(infillEst.solidMassG)} (−{infillEst.massSavedPct.toFixed(0)}%)
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between font-mono-tech text-[var(--text-muted)]">
+                <span>
+                  E_ef: {infillEst.effectiveYoungsModulus.toFixed(0)} {activeMaterial.stress_unit}
+                </span>
+                <span>
+                  Lím: {infillEst.effectiveYieldStrength.toFixed(1)} {activeMaterial.stress_unit}
+                </span>
+              </div>
+              {infillEst.shellExceedsWall && (
+                <div className="text-amber-300 leading-snug pt-0.5">
+                  Las paredes cubren casi toda esta pieza delgada; bajá paredes a 0 mm para simular relleno puro.
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </Card>
     </div>

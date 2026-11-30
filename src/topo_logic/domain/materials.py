@@ -4,12 +4,28 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 
 from topo_logic.domain.exceptions import DomainValidationError
 from topo_logic.domain.units import UnitSystem
 
 _MPA_TO_PA = 1e6
 _TONNE_PER_MM3_TO_KG_PER_M3 = 1e12
+
+
+class InfillPattern(StrEnum):
+    """3D-printing internal infill topology for cellular homogenization."""
+
+    GYROID = "gyroid"
+    GRID = "grid"
+    HONEYCOMB = "honeycomb"
+
+
+INFILL_EXPONENTS: dict[InfillPattern, tuple[float, float]] = {
+    InfillPattern.GYROID: (2.00, 1.50),
+    InfillPattern.GRID: (2.15, 1.60),
+    InfillPattern.HONEYCOMB: (1.85, 1.45),
+}
 
 
 @dataclass(frozen=True)
@@ -66,6 +82,57 @@ class IsotropicMaterial:
             yield_strength=self.yield_strength * stress_factor,
             density=self.density * density_factor,
             unit_system=target,
+        )
+
+    def with_infill(
+        self,
+        relative_density: float,
+        pattern: InfillPattern = InfillPattern.GYROID,
+        *,
+        shell_fraction: float = 0.0,
+    ) -> IsotropicMaterial:
+        """Apply Gibson-Ashby scaling + 3D Hashin-Shtrikman shell/core homogenization."""
+        if (
+            not math.isfinite(relative_density)
+            or relative_density < 0.05
+            or relative_density > 1.0
+        ):
+            raise DomainValidationError(
+                "relative_density must be within [0.05, 1.0].",
+                details={"relative_density": relative_density},
+            )
+        if not math.isfinite(shell_fraction) or shell_fraction < 0.0 or shell_fraction > 1.0:
+            raise DomainValidationError(
+                "shell_fraction must be within [0.0, 1.0].",
+                details={"shell_fraction": shell_fraction},
+            )
+        if relative_density >= 0.9999 or shell_fraction >= 0.9999:
+            return self
+
+        n_e, n_sigma = INFILL_EXPONENTS[pattern]
+        e_core = self.youngs_modulus * (relative_density**n_e)
+        if shell_fraction > 0.0:
+            alpha = (self.youngs_modulus - e_core) / (self.youngs_modulus + 2.0 * e_core)
+            e_eff = (
+                e_core
+                * (1.0 + 2.0 * shell_fraction * alpha)
+                / (1.0 - shell_fraction * alpha)
+            )
+        else:
+            e_eff = e_core
+
+        rho_struct = (e_eff / self.youngs_modulus) ** (1.0 / n_e)
+        sigma_eff = self.yield_strength * (rho_struct**n_sigma)
+        rho_mass = shell_fraction + (1.0 - shell_fraction) * relative_density
+
+        pct_label = round(relative_density * 100)
+        return IsotropicMaterial(
+            name=f"{self.name} ({pct_label}% {pattern.value})",
+            youngs_modulus=e_eff,
+            poissons_ratio=self.poissons_ratio,
+            yield_strength=sigma_eff,
+            density=self.density * rho_mass,
+            unit_system=self.unit_system,
         )
 
 
