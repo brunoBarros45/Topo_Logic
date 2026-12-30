@@ -120,7 +120,18 @@ def export_fem_surface_vtp(
     point_arrays: list[tuple[str, NDArray[np.generic], int]] = [
         ("original_node_id", np.ascontiguousarray(used_nodes, dtype="<i4"), 1),
     ]
-    for name in ("displacement", "displacement_magnitude", "von_mises", "safety_factor"):
+    for name in (
+        "displacement",
+        "displacement_magnitude",
+        "von_mises",
+        "von_mises_unaveraged",
+        "sigma_1",
+        "sigma_2",
+        "sigma_3",
+        "tresca_shear",
+        "equivalent_strain",
+        "safety_factor",
+    ):
         if name not in fields:
             continue
         arr = np.asarray(fields[name], dtype="<f4")

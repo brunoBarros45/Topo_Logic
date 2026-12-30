@@ -1,7 +1,11 @@
-import { FolderPlus } from "lucide-react";
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { Download, FolderPlus, Upload } from "lucide-react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { useCreateProjectMutation, useProjectsQuery } from "@/api/queries";
+import {
+  useCreateProjectMutation,
+  useImportProjectBundleMutation,
+  useProjectsQuery,
+} from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { NativeDialog } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
@@ -14,6 +18,8 @@ export function ProjectSelector() {
   const { activeProjectId, setActiveProjectId, announce } = useWorkspaceStore();
   const projectsQuery = useProjectsQuery();
   const createMutation = useCreateProjectMutation();
+  const importMutation = useImportProjectBundleMutation();
+  const bundleInputRef = useRef<HTMLInputElement | null>(null);
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -82,6 +88,52 @@ export function ProjectSelector() {
         <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
         <span>{t("newProject")}</span>
       </Button>
+
+      {activeProjectId && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            const a = document.createElement("a");
+            a.href = `/api/v1/projects/${activeProjectId}/export.topologic.zip`;
+            a.download = "";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }}
+          data-testid="export-bundle-btn"
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{t("exportBundleBtn")}</span>
+        </Button>
+      )}
+
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => bundleInputRef.current?.click()}
+        disabled={importMutation.isPending}
+        data-testid="import-bundle-btn"
+      >
+        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{t("importBundleBtn")}</span>
+      </Button>
+      <input
+        ref={bundleInputRef}
+        type="file"
+        accept=".zip"
+        className="visually-hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            void importMutation.mutateAsync(f).then((proj) => {
+              setActiveProjectId(proj.id);
+              announce(`${t("project")}: ${proj.name}`);
+            });
+          }
+          e.target.value = "";
+        }}
+      />
 
       <NativeDialog open={open} onOpenChange={setOpen} title={t("newProject")}>
         <form onSubmit={handleSubmit} className="space-y-3" noValidate>

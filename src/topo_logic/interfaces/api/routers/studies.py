@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Response, status
 from topo_logic.application.use_cases import (
     IngestGeometryUseCase,
     JobService,
+    ProjectService,
     RunMeshConvergenceUseCase,
     RunStaticFemUseCase,
     RunTopOptUseCase,
@@ -23,13 +24,20 @@ from topo_logic.infrastructure.exporters import (
     export_stl_to_glb,
     export_topopt_densities_vti,
     extract_load_case_fields,
+    render_fem_html_report,
 )
 from topo_logic.infrastructure.fem import extract_binary_field
+from topo_logic.infrastructure.fem.postprocess import (
+    compute_field_histogram,
+    sample_field_along_path,
+)
+from topo_logic.infrastructure.fem.reactions import format_reactions_csv
 from topo_logic.infrastructure.mesh import deserialize_volume_mesh
 from topo_logic.infrastructure.topopt import extract_binary_densities
 from topo_logic.interfaces.api.dependencies import (
     get_ingest_geometry_use_case,
     get_job_service,
+    get_project_service,
     get_run_mesh_convergence_use_case,
     get_run_static_fem_use_case,
     get_run_topopt_use_case,
@@ -37,10 +45,14 @@ from topo_logic.interfaces.api.dependencies import (
 from topo_logic.interfaces.api.schemas import (
     FemResultSummaryResponse,
     FemStudyCreateRequest,
+    FieldHistogramResponse,
     GeometryAssetResponse,
     JobResponse,
     MeshConvergenceReportResponse,
     MeshConvergenceRequest,
+    PathPlotPointResponse,
+    PathPlotRequest,
+    PathPlotResponse,
     PreFlightReportResponse,
     TopOptHistoryResponse,
     TopOptIterationPointResponse,
@@ -126,7 +138,16 @@ def download_fem_field(
     job_id: str,
     load_case_id: str,
     field: Literal[
-        "displacement", "displacement_magnitude", "von_mises", "safety_factor"
+        "displacement",
+        "displacement_magnitude",
+        "von_mises",
+        "von_mises_unaveraged",
+        "sigma_1",
+        "sigma_2",
+        "sigma_3",
+        "tresca_shear",
+        "equivalent_strain",
+        "safety_factor",
     ] = "von_mises",
     run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
 ) -> Response:
@@ -213,6 +234,147 @@ def download_topopt_densities(
         content=raw_bytes,
         media_type="application/octet-stream",
         headers=headers,
+    )
+
+
+@router.get("/jobs/{job_id}/reactions.csv")
+def download_reactions_csv(
+    job_id: str,
+    load_case_id: str | None = None,
+    run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
+) -> Response:
+    """Export reaction forces, moments, and local-frame projections as CSV."""
+    summary = run_fem_uc.get_fem_summary(job_id)
+    target = None
+    for lc in summary.load_case_results:
+        if load_case_id is None or lc.load_case_id == load_case_id:
+            target = lc
+            break
+    if target is None or target.reactions is None:
+        raise ResourceNotFoundError(
+            f"Reactions for load case '{load_case_id}' were not found on job '{job_id}'."
+        )
+    csv_text = format_reactions_csv(target.reactions)
+    return Response(
+        content=csv_text.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="reactions_{job_id}_{target.load_case_id}.csv"'
+            )
+        },
+    )
+
+
+@router.get(
+    "/jobs/{job_id}/fem-results/{load_case_id}/histogram",
+    response_model=FieldHistogramResponse,
+)
+def get_fem_field_histogram(
+    job_id: str,
+    load_case_id: str,
+    field: str = "von_mises",
+    bins: int = 16,
+    run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
+) -> FieldHistogramResponse:
+    """Compute a histogram distribution for any nodal FEM scalar field."""
+    summary, bundle_bytes = run_fem_uc.read_fields_bundle(job_id)
+    try:
+        fields = extract_load_case_fields(bundle_bytes, load_case_id)
+    except KeyError as exc:
+        raise ResourceNotFoundError(
+            f"FEM results for load case '{load_case_id}' were not found on job '{job_id}'."
+        ) from exc
+    if field not in fields:
+        raise ResourceNotFoundError(f"Scalar field '{field}' not found on load case.")
+    is_mm = bool(
+        summary.load_case_results
+        and summary.load_case_results[0].displacement_stats.unit == "mm"
+    )
+    unit_map = {
+        "displacement_magnitude": "mm" if is_mm else "m",
+        "equivalent_strain": "mm/mm" if is_mm else "m/m",
+        "safety_factor": "SF",
+    }
+    unit = unit_map.get(field, "MPa" if is_mm else "Pa")
+    return FieldHistogramResponse(
+        load_case_id=load_case_id,
+        field=field,
+        unit=unit,
+        bins=compute_field_histogram(fields[field], bins=bins),
+    )
+
+
+@router.post(
+    "/jobs/{job_id}/fem-results/{load_case_id}/path-plot",
+    response_model=PathPlotResponse,
+)
+def compute_fem_path_plot(
+    job_id: str,
+    load_case_id: str,
+    body: PathPlotRequest,
+    run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
+) -> PathPlotResponse:
+    """Sample a scalar FEM field along a 3D line segment A -> B."""
+    summary, mesh_bytes, bundle_bytes = run_fem_uc.read_mesh_and_fields(job_id)
+    try:
+        fields = extract_load_case_fields(bundle_bytes, load_case_id)
+    except KeyError as exc:
+        raise ResourceNotFoundError(
+            f"FEM results for load case '{load_case_id}' were not found on job '{job_id}'."
+        ) from exc
+    if body.field not in fields:
+        raise ResourceNotFoundError(f"Scalar field '{body.field}' not found on load case.")
+    mesh_data = deserialize_volume_mesh(mesh_bytes)
+    raw_points = sample_field_along_path(
+        mesh_data, fields[body.field], body.point_a, body.point_b, n_samples=body.n_samples
+    )
+    is_mm = bool(
+        summary.load_case_results
+        and summary.load_case_results[0].displacement_stats.unit == "mm"
+    )
+    unit_map = {
+        "displacement_magnitude": "mm" if is_mm else "m",
+        "equivalent_strain": "mm/mm" if is_mm else "m/m",
+        "safety_factor": "SF",
+    }
+    unit = unit_map.get(body.field, "MPa" if is_mm else "Pa")
+    points = [
+        PathPlotPointResponse(
+            distance=float(p["distance"]),  # type: ignore[arg-type]
+            position=(
+                float(p["position"][0]),  # type: ignore[index]
+                float(p["position"][1]),  # type: ignore[index]
+                float(p["position"][2]),  # type: ignore[index]
+            ),
+            value=float(p["value"]),  # type: ignore[arg-type]
+        )
+        for p in raw_points
+    ]
+    return PathPlotResponse(
+        load_case_id=load_case_id,
+        field=body.field,
+        unit=unit,
+        points=points,
+    )
+
+
+@router.get("/jobs/{job_id}/report.html")
+def download_fem_html_report(
+    job_id: str,
+    job_service: JobService = Depends(get_job_service),  # noqa: B008
+    project_service: ProjectService = Depends(get_project_service),  # noqa: B008
+    run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
+) -> Response:
+    """Render a printable HTML engineering report for a completed FEM study."""
+    job = job_service.get_job(job_id)
+    project = project_service.get_project(job.project_id)
+    summary = run_fem_uc.get_fem_summary(job_id)
+    html_text = render_fem_html_report(project.name, summary)
+    return Response(
+        content=html_text.encode("utf-8"),
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'inline; filename="report_{job_id[:8]}.html"'},
     )
 
 

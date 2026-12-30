@@ -26,6 +26,8 @@ import {
   useTopOptSummaryQuery,
 } from "@/api/queries";
 import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
+import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
+import { ScientificPostCard } from "@/features/results/ScientificPostCard";
 import type { ElementType } from "@/api/types";
 import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
@@ -894,6 +896,26 @@ export function Step4CalculateResults() {
                 <span>Ver: v{femSummary.data.telemetry.engine_version}</span>
               </div>
             </details>
+          )}
+
+          {activeJobId &&
+            femSummary.data?.load_case_results.map((lc) =>
+              lc.reactions ? (
+                <ReactionsTableCard
+                  key={`rxn-${lc.load_case_id}`}
+                  jobId={activeJobId}
+                  reactions={lc.reactions}
+                />
+              ) : null,
+            )}
+
+          {activeJobId && femSummary.data?.load_case_results[0] && (
+            <ScientificPostCard
+              jobId={activeJobId}
+              loadCaseId={
+                pp.activeLoadCaseId ?? femSummary.data.load_case_results[0].load_case_id
+              }
+            />
           )}
 
           <Button

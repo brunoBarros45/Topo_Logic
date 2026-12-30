@@ -4,6 +4,13 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.7-alpha] - 2026-12-30 — Phase 4.6.5: Scientific Post-Processing, Structural Reactions, Synced Compare & `.topologic.zip`
+
+### Added
+- **Scientific Stress/Strain Fields (`postprocess.py`, `vtk_xml.py`, `ViewportHost.tsx`)**: Added principal stresses ($\sigma_1 \ge \sigma_2 \ge \sigma_3$), Tresca max shear, equivalent strain ($\varepsilon_{\text{eq}}$), unaveraged element-peak Von Mises stress, field histogram endpoint, and `A → B` path-plot sampling with Recharts (`ScientificPostCard.tsx`).
+- **Structural Reactions `Rx..Mz` & Static Equilibrium Validation (`reactions.py`, `ReactionsTableCard.tsx`, `LoadGlyphs3D.tsx`)**: Unique DOF-partitioned nodal reaction recovery per support and support set, global + local coordinate-frame projections, `Passed`/`Warning`/`Failed` static equilibrium residuals & diagnostics, 3D reaction force arrows & moment rings, click-to-locate support, CSV export (`/reactions.csv`), and **5 automated verification benchmarks**.
+- **Synchronized Compare, HTML Report & `.topologic.zip` (`project_bundle.py`, `ProjectSelector.tsx`, `ExportToolbar.tsx`)**: Dual-job synchronized Split Compare with unified locked color scale, self-contained printable HTML engineering report (`/report.html`), and portable `.topologic.zip` project save/load endpoints.
+
 ## [0.6.6-alpha] - 2026-12-30 — Phase 4.6.4: Advanced Boundary Conditions, Support Sets, Symmetry & Gravity
 
 ### Added

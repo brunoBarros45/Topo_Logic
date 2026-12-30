@@ -63,6 +63,14 @@ export function useCreateProjectMutation() {
   });
 }
 
+export function useImportProjectBundleMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => apiClient.importProjectBundle(file),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.projects }),
+  });
+}
+
 export function useGeometriesQuery(projectId: string | null) {
   return useQuery({
     queryKey: projectId ? queryKeys.geometries(projectId) : ["geometries", "none"],
@@ -275,6 +283,33 @@ export function useFemSummaryQuery(jobId: string | null, enabled: boolean) {
     queryKey: jobId ? queryKeys.femSummary(jobId) : ["fem-summary", "none"],
     queryFn: () => apiClient.getFemSummary(jobId!),
     enabled: Boolean(jobId && enabled),
+  });
+}
+
+export function useFemHistogramQuery(
+  jobId: string | null,
+  loadCaseId: string | null,
+  field: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["fem-histogram", jobId, loadCaseId, field],
+    queryFn: () => apiClient.fetchFemHistogram(jobId!, loadCaseId!, field),
+    enabled: Boolean(jobId && loadCaseId && enabled),
+    staleTime: 60_000,
+  });
+}
+
+export function useFemPathPlotMutation() {
+  return useMutation({
+    mutationFn: (params: {
+      jobId: string;
+      loadCaseId: string;
+      field: string;
+      point_a: [number, number, number];
+      point_b: [number, number, number];
+      n_samples?: number;
+    }) => apiClient.computeFemPathPlot(params),
   });
 }
 

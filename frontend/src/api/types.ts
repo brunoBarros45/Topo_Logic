@@ -449,6 +449,85 @@ export interface EquilibriumCheckResponse {
   is_balanced: boolean;
 }
 
+export type EquilibriumStatus = "passed" | "warning" | "failed";
+
+export interface SupportReactionResponse {
+  region_id: string;
+  support_name: string;
+  support_set_name?: string | null;
+  support_type: string;
+  node_count: number;
+  centroid: [number, number, number];
+  force_global: [number, number, number];
+  moment_global: [number, number, number];
+  moment_about_centroid: [number, number, number];
+  force_magnitude: number;
+  moment_magnitude: number;
+  force_local?: [number, number, number] | null;
+  moment_local?: [number, number, number] | null;
+}
+
+export interface ReactionSetResponse {
+  set_name: string;
+  support_count: number;
+  centroid: [number, number, number];
+  force_global: [number, number, number];
+  moment_global: [number, number, number];
+  force_magnitude: number;
+  moment_magnitude: number;
+}
+
+export interface StaticEquilibriumReportResponse {
+  reference_origin: [number, number, number];
+  external_force_sum: [number, number, number];
+  reaction_force_sum: [number, number, number];
+  force_residual: [number, number, number];
+  force_residual_norm: number;
+  relative_force_error: number;
+  external_moment_sum: [number, number, number];
+  reaction_moment_sum: [number, number, number];
+  moment_residual: [number, number, number];
+  moment_residual_norm: number;
+  relative_moment_error: number;
+  force_tolerance: number;
+  moment_tolerance: number;
+  status: EquilibriumStatus;
+  diagnostics: string[];
+}
+
+export interface LoadCaseReactionsResponse {
+  load_case_id: string;
+  force_unit: string;
+  moment_unit: string;
+  supports: SupportReactionResponse[];
+  support_sets: ReactionSetResponse[];
+  total_reaction_force: [number, number, number];
+  total_reaction_moment: [number, number, number];
+  total_force_magnitude: number;
+  total_moment_magnitude: number;
+  equilibrium: StaticEquilibriumReportResponse;
+}
+
+export interface PathPlotPointResponse {
+  distance: number;
+  position: [number, number, number];
+  value: number;
+}
+
+export interface PathPlotResponse {
+  load_case_id: string;
+  field: string;
+  unit: string;
+  points: PathPlotPointResponse[];
+}
+
+export interface FieldHistogramResponse {
+  load_case_id: string;
+  field: string;
+  unit: string;
+  bins: { bin_start: number; bin_end: number; count: number }[];
+}
+
 export interface LoadCaseFemSummaryResponse {
   load_case_id: string;
   compliance: number;
@@ -456,6 +535,7 @@ export interface LoadCaseFemSummaryResponse {
   von_mises_stats: FieldStatsResponse;
   min_safety_factor: number;
   equilibrium: EquilibriumCheckResponse;
+  reactions?: LoadCaseReactionsResponse | null;
 }
 
 export interface SolverTelemetryResponse {

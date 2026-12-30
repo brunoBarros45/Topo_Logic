@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import { acceleratedRaycast } from "three-mesh-bvh";
 
-import { useSceneResourceRevision } from "@/api/queries";
+import { useFemSummaryQuery, useJobsQuery, useSceneResourceRevision } from "@/api/queries";
 import type { AxisConvention } from "@/api/types";
 import {
   publishCameraPose,
@@ -283,9 +283,34 @@ function EngineeringScene({
     addSimpleLoadFace,
     setPickIntent,
   } = useStudyBuilderStore();
-  const { cameraSyncEnabled, showMeshOverlay, announce } = useWorkspaceStore();
-  const { measureMode, measurePoints, addMeasurePoint, setMeasureMode, clearMeasurePoints } =
-    usePostProcessStore();
+  const {
+    activeProjectId,
+    activeJobId,
+    cameraSyncEnabled,
+    showMeshOverlay,
+    announce,
+  } = useWorkspaceStore();
+  const {
+    measureMode,
+    measurePoints,
+    activeLoadCaseId,
+    showReactions,
+    reactionScale,
+    addMeasurePoint,
+    setMeasureMode,
+    clearMeasurePoints,
+  } = usePostProcessStore();
+
+  const jobsQuery = useJobsQuery(activeProjectId);
+  const activeJob = (jobsQuery.data ?? []).find((j) => j.id === activeJobId) ?? null;
+  const femSummaryQuery = useFemSummaryQuery(
+    activeJobId,
+    Boolean(activeJob?.status === "completed" && activeJob?.study_type === "static_fem"),
+  );
+  const activeReactions =
+    femSummaryQuery.data?.load_case_results.find(
+      (lc) => lc.load_case_id === (activeLoadCaseId ?? femSummaryQuery.data?.load_case_results[0]?.load_case_id),
+    )?.reactions ?? null;
 
   const [hoverTris, setHoverTris] = useState<number[] | null>(null);
   const lastHoveredSeedRef = useRef<number | null>(null);
@@ -504,6 +529,9 @@ function EngineeringScene({
             patchMetadata={patchMetadata}
             simpleLoads={simpleLoads}
             modelRadius={resource.radius}
+            reactions={activeReactions}
+            showReactions={showReactions}
+            reactionScale={reactionScale}
           />
         )}
 

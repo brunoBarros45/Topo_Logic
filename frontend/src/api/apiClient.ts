@@ -3,6 +3,7 @@ import type {
   ErrorEnvelope,
   FemResultSummaryResponse,
   FemStudyCreateRequest,
+  FieldHistogramResponse,
   GeometryAssetResponse,
   HealthResponse,
   JobResponse,
@@ -13,6 +14,7 @@ import type {
   MeshEstimateResponse,
   MeshQuality,
   MeshQualityReportResponse,
+  PathPlotResponse,
   PreFlightReportResponse,
   ProjectResponse,
   TopOptHistoryResponse,
@@ -205,6 +207,42 @@ export const apiClient = {
 
   fetchFemResultsVtp: (jobId: string, loadCaseId: string) =>
     fetchBinary(`/api/v1/jobs/${jobId}/fem-results/${loadCaseId}.vtp`),
+
+  fetchFemHistogram: (jobId: string, loadCaseId: string, field: string, bins = 16) =>
+    fetchJson<FieldHistogramResponse>(
+      `/api/v1/jobs/${jobId}/fem-results/${encodeURIComponent(loadCaseId)}/histogram?field=${encodeURIComponent(field)}&bins=${bins}`,
+    ),
+
+  computeFemPathPlot: (params: {
+    jobId: string;
+    loadCaseId: string;
+    field: string;
+    point_a: [number, number, number];
+    point_b: [number, number, number];
+    n_samples?: number;
+  }) =>
+    fetchJson<PathPlotResponse>(
+      `/api/v1/jobs/${params.jobId}/fem-results/${encodeURIComponent(params.loadCaseId)}/path-plot`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          field: params.field,
+          point_a: params.point_a,
+          point_b: params.point_b,
+          n_samples: params.n_samples ?? 40,
+        }),
+      },
+    ),
+
+  importProjectBundle: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return fetchJson<ProjectResponse>("/api/v1/projects/import-bundle", {
+      method: "POST",
+      body: fd,
+    });
+  },
 
   getTopOptSummary: (jobId: string) =>
     fetchJson<TopOptResultSummaryResponse>(`/api/v1/jobs/${jobId}/topopt-summary`),

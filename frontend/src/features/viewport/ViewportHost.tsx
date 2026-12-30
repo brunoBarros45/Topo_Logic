@@ -45,6 +45,7 @@ export function ViewportHost() {
     activeGeometryId,
     activeMeshId,
     activeJobId,
+    compareJobId,
     uiMode,
     showMeshOverlay,
     meshQualityMapActive,
@@ -52,6 +53,7 @@ export function ViewportHost() {
     viewportMode,
     cameraSyncEnabled,
     setActiveJobId,
+    setCompareJobId,
     setMeshQualityMapActive,
     setMeshQualityMetric,
     setViewportMode,
@@ -120,6 +122,26 @@ export function ViewportHost() {
   useLoadTopOptVtiResource(activeJobId, isTopOptCompleted);
   useLoadMeshQualityVtpResource(activeMeshId, meshQualityMapActive);
 
+  const completedFemJobs = (jobsQuery.data ?? []).filter(
+    (j) => j.study_type === "static_fem" && j.status === "completed" && j.id !== activeJobId,
+  );
+  const compareSummaryQuery = useFemSummaryQuery(
+    compareJobId,
+    Boolean(viewportMode === "split" && compareJobId),
+  );
+  const compareLcId =
+    compareSummaryQuery.data?.load_case_results[0]?.load_case_id ?? null;
+  useLoadFemVtpResource(
+    compareJobId,
+    compareLcId,
+    Boolean(viewportMode === "split" && compareJobId && compareLcId),
+  );
+  const compareKey =
+    viewportMode === "split" && compareJobId && compareLcId
+      ? `fem-vtp:${compareJobId}:${compareLcId}`
+      : null;
+  const compareRes = compareKey ? sceneRegistry.get(compareKey) : undefined;
+
   const qualityVtpKey =
     meshQualityMapActive && activeMeshId ? `mesh-quality-vtp:${activeMeshId}` : null;
   const qualityRes = qualityVtpKey ? sceneRegistry.get(qualityVtpKey) : undefined;
@@ -142,16 +164,31 @@ export function ViewportHost() {
     (c) => c.load_case_id === pp.activeLoadCaseId,
   );
   const unitLabel =
-    pp.scalarField === "von_mises"
-      ? activeLcStats?.von_mises_stats.unit ?? "MPa"
-      : pp.scalarField === "displacement_magnitude"
-        ? activeLcStats?.displacement_stats.unit ?? "mm"
-        : "SF";
+    pp.scalarField === "displacement_magnitude"
+      ? activeLcStats?.displacement_stats.unit ?? "mm"
+      : pp.scalarField === "equivalent_strain"
+        ? activeGeometry?.unit_system === "m_N_Pa"
+          ? "m/m"
+          : "mm/mm"
+        : pp.scalarField === "safety_factor"
+          ? "SF"
+          : activeLcStats?.von_mises_stats.unit ?? "MPa";
 
-  const activeRange: [number, number] =
+  const baseActiveRange: [number, number] =
     femRes?.kind === "vtk-fem"
       ? femRes.fieldRanges[pp.scalarField] ?? [0, 1]
       : [0, 1];
+  const compareRange: [number, number] | null =
+    compareRes?.kind === "vtk-fem"
+      ? compareRes.fieldRanges[pp.scalarField] ?? null
+      : null;
+  const activeRange: [number, number] =
+    viewportMode === "split" && pp.lockCompareScale && compareRange
+      ? [
+          Math.min(baseActiveRange[0], compareRange[0]),
+          Math.max(baseActiveRange[1], compareRange[1]),
+        ]
+      : baseActiveRange;
   const legendMin = pp.autoRange ? activeRange[0] : pp.manualMin;
   const legendMax = pp.autoRange ? activeRange[1] : pp.manualMax;
 
@@ -471,13 +508,52 @@ export function ViewportHost() {
 
             {viewportMode === "split" && (
           <div className="grid h-full w-full grid-cols-2 divide-x divide-[var(--border-subtle)]">
-            <R3fSetupViewport
-              viewerId="r3f-split-left"
-              resourceKey={setupKey}
-              meshOverlayKey={meshGlbKey}
-              axisConvention={axisConvention}
-              statusLabel="Pre-Process (R3F)"
-            />
+            <div className="relative h-full w-full">
+              {compareJobId && compareKey ? (
+                <VtkResultsViewport
+                  viewerId="vtk-split-left-compare"
+                  resourceKey={compareKey}
+                  axisConvention={axisConvention}
+                  unitLabel={unitLabel}
+                  statusLabel={`Compare: ${compareJobId.slice(0, 8)}`}
+                />
+              ) : (
+                <R3fSetupViewport
+                  viewerId="r3f-split-left"
+                  resourceKey={setupKey}
+                  meshOverlayKey={meshGlbKey}
+                  axisConvention={axisConvention}
+                  statusLabel="Pre-Process (R3F)"
+                />
+              )}
+              {completedFemJobs.length > 0 && (
+                <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]/90 px-2 py-1 text-[10px]">
+                  <span className="text-[var(--text-muted)]">{t("compareJobLabel")}:</span>
+                  <select
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1 py-0.5 text-[10px]"
+                    value={compareJobId ?? ""}
+                    onChange={(e) => setCompareJobId(e.target.value || null)}
+                  >
+                    <option value="">Setup (R3F)</option>
+                    {completedFemJobs.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        FEM {j.id.slice(0, 8)}
+                      </option>
+                    ))}
+                  </select>
+                  {compareJobId && (
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pp.lockCompareScale}
+                        onChange={(e) => pp.setLockCompareScale(e.target.checked)}
+                      />
+                      <span>{t("lockScaleLabel")}</span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="relative h-full w-full">
               {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
                 <R3fSetupViewport
@@ -533,6 +609,12 @@ export function ViewportHost() {
                     onChange={(e) => pp.setScalarField(e.target.value as ScalarFieldName)}
                   >
                     <option value="von_mises">{t("fieldVonMises")}</option>
+                    <option value="von_mises_unaveraged">Von Mises Peak (Unavg)</option>
+                    <option value="sigma_1">Principal σ₁</option>
+                    <option value="sigma_2">Principal σ₂</option>
+                    <option value="sigma_3">Principal σ₃</option>
+                    <option value="tresca_shear">Max Shear (Tresca)</option>
+                    <option value="equivalent_strain">Equivalent Strain (ε_eq)</option>
                     <option value="displacement_magnitude">{t("fieldDispMag")}</option>
                     <option value="safety_factor">{t("fieldSafetyFactor")}</option>
                   </NativeSelect>

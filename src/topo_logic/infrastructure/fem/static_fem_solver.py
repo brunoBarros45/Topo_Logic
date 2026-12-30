@@ -39,10 +39,13 @@ from topo_logic.infrastructure.fem.elasticity import (
 from topo_logic.infrastructure.fem.linear_solvers import solve_reduced_systems_with_stats
 from topo_logic.infrastructure.fem.postprocess import (
     compute_equilibrium_check,
+    compute_scientific_stress_strain_fields,
     pack_fem_fields_bundle,
     recover_nodal_stresses,
+    recover_unaveraged_peak_von_mises,
     summarize_field,
 )
+from topo_logic.infrastructure.fem.reactions import recover_reactions_and_equilibrium
 from topo_logic.infrastructure.mesh.volume_mesh import deserialize_volume_mesh
 
 
@@ -209,6 +212,11 @@ class StaticFemSolver:
             nodal_stress, nodal_vm = recover_nodal_stresses(
                 mesh, study.material, u_global, element_d_matrices=element_d_matrices
             )
+            base_d = constitutive_matrix_for_material(study.material)
+            sci_fields = compute_scientific_stress_strain_fields(nodal_stress, base_d)
+            vm_unavg = recover_unaveraged_peak_von_mises(
+                mesh, study.material, u_global, element_d_matrices=element_d_matrices
+            )
             eps_stress = 1e-12 * study.material.yield_strength
             sf_iso = study.material.yield_strength / np.maximum(nodal_vm, eps_stress)
             if study.material.orthotropy is not None and study.material.orthotropy.enabled:
@@ -225,6 +233,19 @@ class StaticFemSolver:
             equilibrium = compute_equilibrium_check(
                 mesh, k_global, u_global, f_ext, fixed_dofs
             )
+            reactions_report = recover_reactions_and_equilibrium(
+                load_case_id=lc_id,
+                mesh=mesh,
+                k_global=k_global,
+                u_global=u_global,
+                f_ext=f_ext,
+                fixed_dofs=fixed_dofs,
+                regions=study.regions,
+                resolved_regions=resolved_regions,
+                supports=study.supports,
+                section_band=study.section_band,
+                unit_system=study.material.unit_system,
+            )
             case_summaries.append(
                 LoadCaseFemSummary(
                     load_case_id=lc_id,
@@ -233,12 +254,19 @@ class StaticFemSolver:
                     von_mises_stats=summarize_field(nodal_vm, stress_unit),
                     min_safety_factor=min_sf,
                     equilibrium=equilibrium,
+                    reactions=reactions_report,
                 )
             )
             fields_by_case[lc_id] = {
                 "displacement": np.asarray(u_nodal, dtype=np.float32),
                 "displacement_magnitude": np.asarray(disp_mag, dtype=np.float32),
                 "von_mises": np.asarray(nodal_vm, dtype=np.float32),
+                "von_mises_unaveraged": np.asarray(vm_unavg, dtype=np.float32),
+                "sigma_1": np.asarray(sci_fields["sigma_1"], dtype=np.float32),
+                "sigma_2": np.asarray(sci_fields["sigma_2"], dtype=np.float32),
+                "sigma_3": np.asarray(sci_fields["sigma_3"], dtype=np.float32),
+                "tresca_shear": np.asarray(sci_fields["tresca_shear"], dtype=np.float32),
+                "equivalent_strain": np.asarray(sci_fields["equivalent_strain"], dtype=np.float32),
                 "safety_factor": np.asarray(safety_factor, dtype=np.float32),
             }
 

@@ -106,7 +106,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - Volumetric **Gravity / Self-Weight** & linear acceleration loads, plus intuitive multi-loadcase management and **load combinations** across both UI modes.
 - Named **Reusable Selection Sets** shared across FEM and TopOpt studies without re-picking in 3D.
 
-### Phase 4.6.5 — Deep Scientific Post-Processing, Structural Reactions, Synchronized Compare & `.topologic.zip`
+### Phase 4.6.5 — Deep Scientific Post-Processing, Structural Reactions, Synchronized Compare & `.topologic.zip` ✅ Done
 - **Tensor/Scalar Fields & Scientific Views**: **Principal Stresses ($\sigma_1, \sigma_2, \sigma_3$)**, **Max Shear (Tresca)**, **Equivalent Strain ($\varepsilon_{\text{eq}}$)**, explicit **Gauss-point vs. nodal averaged stress** toggle, **Path Plot (`A → B`)**, and stress/strain **Histogram** in Recharts.
 - **Structural Reaction Force & Moment Recovery**:
   - Recover nodal reaction vectors at all restrained DOFs from the solved FEM system (including **prescribed displacements** and multiple boundary conditions).

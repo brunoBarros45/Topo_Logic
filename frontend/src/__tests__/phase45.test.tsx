@@ -135,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.6a0",
+              version: "0.6.7a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
@@ -170,12 +170,12 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     vi.unstubAllGlobals();
   });
 
-  it("starts with empty selection, omits compareJobId, and clears activeJobId when geometry changes", () => {
+  it("starts with empty selection, null compareJobId, and clears activeJobId when geometry changes", () => {
     const initial = useWorkspaceStore.getState();
     expect(initial.activeGeometryId).toBeNull();
     expect(initial.activeMeshId).toBeNull();
     expect(initial.activeJobId).toBeNull();
-    expect("compareJobId" in initial).toBe(false);
+    expect(initial.compareJobId).toBeNull();
 
     initial.setActiveGeometryId("geom-1");
     initial.setActiveMeshId("mesh-1");
@@ -482,5 +482,21 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(
       useStudyBuilderStore.getState().loadCases[0].loads.some((l) => l.kind === "gravity"),
     ).toBe(false);
+  });
+
+  it("controls 3D reaction glyphs, scientific fields, and synchronized compare scale", () => {
+    const pp = usePostProcessStore.getState();
+    pp.setShowReactions(false);
+    pp.setReactionScale(1.8);
+    pp.setScalarField("tresca_shear");
+    pp.setLockCompareScale(false);
+    expect(usePostProcessStore.getState().showReactions).toBe(false);
+    expect(usePostProcessStore.getState().reactionScale).toBeCloseTo(1.8);
+    expect(usePostProcessStore.getState().scalarField).toBe("tresca_shear");
+    expect(usePostProcessStore.getState().lockCompareScale).toBe(false);
+    pp.setShowReactions(true);
+    pp.setReactionScale(1.0);
+    pp.setScalarField("von_mises");
+    pp.setLockCompareScale(true);
   });
 });
