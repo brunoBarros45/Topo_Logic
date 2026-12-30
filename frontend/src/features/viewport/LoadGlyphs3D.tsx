@@ -2,7 +2,11 @@ import { useMemo } from "react";
 import * as THREE from "three";
 
 import { normalizeVec3 } from "@/engine/unitConversions";
-import type { LoadCaseSchema, SupportBCSchema } from "@/api/types";
+import type {
+  LoadCaseReactionsResponse,
+  LoadCaseSchema,
+  SupportBCSchema,
+} from "@/api/types";
 import type {
   PatchVisualMetadata,
   RegionWithColor,
@@ -16,6 +20,9 @@ export interface LoadGlyphs3DProps {
   patchMetadata: Record<string, PatchVisualMetadata>;
   simpleLoads: Record<string, SimpleLoadConfig>;
   modelRadius: number;
+  reactions?: LoadCaseReactionsResponse | null;
+  showReactions?: boolean;
+  reactionScale?: number;
 }
 
 function quatFromUpTo(dir: readonly [number, number, number]): THREE.Quaternion {
@@ -163,8 +170,15 @@ export function LoadGlyphs3D({
   patchMetadata,
   simpleLoads,
   modelRadius,
+  reactions = null,
+  showReactions = false,
+  reactionScale = 1.0,
 }: LoadGlyphs3DProps) {
   const arrowScale = Math.max(modelRadius * 0.34, 0.8);
+  const maxRxnForce = Math.max(
+    ...(reactions?.supports.map((s) => s.force_magnitude) ?? [0]),
+    1e-9,
+  );
 
   return (
     <group>
@@ -263,6 +277,35 @@ export function LoadGlyphs3D({
           );
         }),
       )}
+
+      {/* 3D Reaction Force arrows (emerald) and Reaction Moment rings (cyan) */}
+      {showReactions &&
+        reactions &&
+        reactions.supports.map((rxn) => {
+          const forceRatio = Math.max(0.35, rxn.force_magnitude / maxRxnForce);
+          const fScale = arrowScale * 0.9 * forceRatio * reactionScale;
+          return (
+            <group key={`rxn-glyph-${rxn.region_id}`}>
+              {rxn.force_magnitude > 1e-6 && (
+                <ForceArrowGlyph
+                  origin={rxn.centroid}
+                  direction={rxn.force_global}
+                  scale={fScale}
+                  color="#10b981"
+                  inward={false}
+                />
+              )}
+              {rxn.moment_magnitude > 1e-6 && (
+                <TorqueRingGlyph
+                  origin={rxn.centroid}
+                  axis={rxn.moment_about_centroid}
+                  radius={Math.max(modelRadius * 0.16 * reactionScale, 0.4)}
+                  clockwiseSign={1}
+                />
+              )}
+            </group>
+          );
+        })}
     </group>
   );
 }

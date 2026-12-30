@@ -42,13 +42,18 @@ from topo_logic.domain.results import (
     ConvergenceLevelResult,
     DiagnosticSeverity,
     EquilibriumCheck,
+    EquilibriumStatus,
     FemResultSummary,
     FieldStats,
     LoadCaseFemSummary,
+    LoadCaseReactionsReport,
     MeshConvergenceReport,
     PreFlightCheckItem,
     PreFlightReport,
+    ReactionSetSummary,
     SolverTelemetry,
+    StaticEquilibriumReport,
+    SupportReactionSummary,
     TopOptIterationEvent,
     TopOptResultSummary,
     WeightSavingsMetrics,
@@ -464,6 +469,155 @@ class FieldStatsResponse(BaseModel):
         )
 
 
+class SupportReactionResponse(BaseModel):
+    region_id: str
+    support_name: str
+    support_set_name: str | None = None
+    support_type: str
+    node_count: int
+    centroid: tuple[float, float, float]
+    force_global: tuple[float, float, float]
+    moment_global: tuple[float, float, float]
+    moment_about_centroid: tuple[float, float, float]
+    force_magnitude: float
+    moment_magnitude: float
+    force_local: tuple[float, float, float] | None = None
+    moment_local: tuple[float, float, float] | None = None
+
+    @classmethod
+    def from_domain(cls, s: SupportReactionSummary) -> SupportReactionResponse:
+        return cls(
+            region_id=s.region_id,
+            support_name=s.support_name,
+            support_set_name=s.support_set_name,
+            support_type=s.support_type,
+            node_count=s.node_count,
+            centroid=s.centroid,
+            force_global=s.force_global,
+            moment_global=s.moment_global,
+            moment_about_centroid=s.moment_about_centroid,
+            force_magnitude=s.force_magnitude,
+            moment_magnitude=s.moment_magnitude,
+            force_local=s.force_local,
+            moment_local=s.moment_local,
+        )
+
+
+class ReactionSetResponse(BaseModel):
+    set_name: str
+    support_count: int
+    centroid: tuple[float, float, float]
+    force_global: tuple[float, float, float]
+    moment_global: tuple[float, float, float]
+    force_magnitude: float
+    moment_magnitude: float
+
+    @classmethod
+    def from_domain(cls, st: ReactionSetSummary) -> ReactionSetResponse:
+        return cls(
+            set_name=st.set_name,
+            support_count=st.support_count,
+            centroid=st.centroid,
+            force_global=st.force_global,
+            moment_global=st.moment_global,
+            force_magnitude=st.force_magnitude,
+            moment_magnitude=st.moment_magnitude,
+        )
+
+
+class StaticEquilibriumReportResponse(BaseModel):
+    reference_origin: tuple[float, float, float]
+    external_force_sum: tuple[float, float, float]
+    reaction_force_sum: tuple[float, float, float]
+    force_residual: tuple[float, float, float]
+    force_residual_norm: float
+    relative_force_error: float
+    external_moment_sum: tuple[float, float, float]
+    reaction_moment_sum: tuple[float, float, float]
+    moment_residual: tuple[float, float, float]
+    moment_residual_norm: float
+    relative_moment_error: float
+    force_tolerance: float
+    moment_tolerance: float
+    status: EquilibriumStatus
+    diagnostics: list[str]
+
+    @classmethod
+    def from_domain(cls, eq: StaticEquilibriumReport) -> StaticEquilibriumReportResponse:
+        return cls(
+            reference_origin=eq.reference_origin,
+            external_force_sum=eq.external_force_sum,
+            reaction_force_sum=eq.reaction_force_sum,
+            force_residual=eq.force_residual,
+            force_residual_norm=eq.force_residual_norm,
+            relative_force_error=eq.relative_force_error,
+            external_moment_sum=eq.external_moment_sum,
+            reaction_moment_sum=eq.reaction_moment_sum,
+            moment_residual=eq.moment_residual,
+            moment_residual_norm=eq.moment_residual_norm,
+            relative_moment_error=eq.relative_moment_error,
+            force_tolerance=eq.force_tolerance,
+            moment_tolerance=eq.moment_tolerance,
+            status=eq.status,
+            diagnostics=list(eq.diagnostics),
+        )
+
+
+class LoadCaseReactionsResponse(BaseModel):
+    load_case_id: str
+    force_unit: str
+    moment_unit: str
+    supports: list[SupportReactionResponse]
+    support_sets: list[ReactionSetResponse]
+    total_reaction_force: tuple[float, float, float]
+    total_reaction_moment: tuple[float, float, float]
+    total_force_magnitude: float
+    total_moment_magnitude: float
+    equilibrium: StaticEquilibriumReportResponse
+
+    @classmethod
+    def from_domain(cls, rxn: LoadCaseReactionsReport) -> LoadCaseReactionsResponse:
+        return cls(
+            load_case_id=rxn.load_case_id,
+            force_unit=rxn.force_unit,
+            moment_unit=rxn.moment_unit,
+            supports=[SupportReactionResponse.from_domain(s) for s in rxn.supports],
+            support_sets=[ReactionSetResponse.from_domain(st) for st in rxn.support_sets],
+            total_reaction_force=rxn.total_reaction_force,
+            total_reaction_moment=rxn.total_reaction_moment,
+            total_force_magnitude=rxn.total_force_magnitude,
+            total_moment_magnitude=rxn.total_moment_magnitude,
+            equilibrium=StaticEquilibriumReportResponse.from_domain(rxn.equilibrium),
+        )
+
+
+class PathPlotRequest(BaseModel):
+    field: str = "von_mises"
+    point_a: tuple[float, float, float]
+    point_b: tuple[float, float, float]
+    n_samples: int = Field(default=40, ge=2, le=200)
+
+
+class PathPlotPointResponse(BaseModel):
+    distance: float
+    position: tuple[float, float, float]
+    value: float
+
+
+class PathPlotResponse(BaseModel):
+    load_case_id: str
+    field: str
+    unit: str
+    points: list[PathPlotPointResponse]
+
+
+class FieldHistogramResponse(BaseModel):
+    load_case_id: str
+    field: str
+    unit: str
+    bins: list[dict[str, float | int]]
+
+
 class LoadCaseFemSummaryResponse(BaseModel):
     load_case_id: str
     compliance: float
@@ -471,6 +625,7 @@ class LoadCaseFemSummaryResponse(BaseModel):
     von_mises_stats: FieldStatsResponse
     min_safety_factor: float
     equilibrium: EquilibriumCheckResponse
+    reactions: LoadCaseReactionsResponse | None = None
 
     @classmethod
     def from_domain(cls, lc: LoadCaseFemSummary) -> LoadCaseFemSummaryResponse:
@@ -481,6 +636,11 @@ class LoadCaseFemSummaryResponse(BaseModel):
             von_mises_stats=FieldStatsResponse.from_domain(lc.von_mises_stats),
             min_safety_factor=lc.min_safety_factor,
             equilibrium=EquilibriumCheckResponse.from_domain(lc.equilibrium),
+            reactions=(
+                LoadCaseReactionsResponse.from_domain(lc.reactions)
+                if lc.reactions is not None
+                else None
+            ),
         )
 
 

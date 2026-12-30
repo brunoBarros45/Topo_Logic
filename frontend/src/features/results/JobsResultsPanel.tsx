@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { HelpTip } from "@/components/ui/help-tip";
+import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
+import { ScientificPostCard } from "@/features/results/ScientificPostCard";
 import { useT } from "@/i18n/useT";
 import { usePostProcessStore } from "@/stores/postProcessStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -146,8 +148,17 @@ export function JobsResultsPanel() {
                 <span>Min Safety Factor: {lc.min_safety_factor.toFixed(2)}</span>
                 <HelpTip topic="Safety Factor" text={t("helpSafetyFactor")} />
               </div>
+              {lc.reactions && activeJobId && (
+                <ReactionsTableCard jobId={activeJobId} reactions={lc.reactions} />
+              )}
             </div>
           ))}
+          {activeJobId && femQuery.data.load_case_results[0] && (
+            <ScientificPostCard
+              jobId={activeJobId}
+              loadCaseId={femQuery.data.load_case_results[0].load_case_id}
+            />
+          )}
         </Card>
       )}
 

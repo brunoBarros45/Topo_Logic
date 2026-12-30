@@ -23,11 +23,16 @@ from topo_logic.domain.exceptions import (
 from topo_logic.domain.jobs import JobRecord, JobStatus
 from topo_logic.domain.results import (
     EquilibriumCheck,
+    EquilibriumStatus,
     FemResultSummary,
     FieldStats,
     LoadCaseFemSummary,
+    LoadCaseReactionsReport,
     PreFlightReport,
+    ReactionSetSummary,
     SolverTelemetry,
+    StaticEquilibriumReport,
+    SupportReactionSummary,
 )
 from topo_logic.domain.study import FemStudyConfig, StudyType
 
@@ -326,11 +331,142 @@ def _serialize_fem_summary(summary: FemResultSummary) -> bytes:
                     "moment_residual_norm": lc.equilibrium.moment_residual_norm,
                     "is_balanced": lc.equilibrium.is_balanced,
                 },
+                "reactions": _serialize_reactions(lc.reactions),
             }
             for lc in summary.load_case_results
         ],
     }
     return json.dumps(payload).encode("utf-8")
+
+
+def _serialize_reactions(rxn: LoadCaseReactionsReport | None) -> dict[str, Any] | None:
+    if rxn is None:
+        return None
+    eq = rxn.equilibrium
+    return {
+        "load_case_id": rxn.load_case_id,
+        "force_unit": rxn.force_unit,
+        "moment_unit": rxn.moment_unit,
+        "total_reaction_force": list(rxn.total_reaction_force),
+        "total_reaction_moment": list(rxn.total_reaction_moment),
+        "total_force_magnitude": rxn.total_force_magnitude,
+        "total_moment_magnitude": rxn.total_moment_magnitude,
+        "supports": [
+            {
+                "region_id": s.region_id,
+                "support_name": s.support_name,
+                "support_set_name": s.support_set_name,
+                "support_type": s.support_type,
+                "node_count": s.node_count,
+                "centroid": list(s.centroid),
+                "force_global": list(s.force_global),
+                "moment_global": list(s.moment_global),
+                "moment_about_centroid": list(s.moment_about_centroid),
+                "force_magnitude": s.force_magnitude,
+                "moment_magnitude": s.moment_magnitude,
+                "force_local": list(s.force_local) if s.force_local is not None else None,
+                "moment_local": list(s.moment_local) if s.moment_local is not None else None,
+            }
+            for s in rxn.supports
+        ],
+        "support_sets": [
+            {
+                "set_name": st.set_name,
+                "support_count": st.support_count,
+                "centroid": list(st.centroid),
+                "force_global": list(st.force_global),
+                "moment_global": list(st.moment_global),
+                "force_magnitude": st.force_magnitude,
+                "moment_magnitude": st.moment_magnitude,
+            }
+            for st in rxn.support_sets
+        ],
+        "equilibrium": {
+            "reference_origin": list(eq.reference_origin),
+            "external_force_sum": list(eq.external_force_sum),
+            "reaction_force_sum": list(eq.reaction_force_sum),
+            "force_residual": list(eq.force_residual),
+            "force_residual_norm": eq.force_residual_norm,
+            "relative_force_error": eq.relative_force_error,
+            "external_moment_sum": list(eq.external_moment_sum),
+            "reaction_moment_sum": list(eq.reaction_moment_sum),
+            "moment_residual": list(eq.moment_residual),
+            "moment_residual_norm": eq.moment_residual_norm,
+            "relative_moment_error": eq.relative_moment_error,
+            "force_tolerance": eq.force_tolerance,
+            "moment_tolerance": eq.moment_tolerance,
+            "status": eq.status.value,
+            "diagnostics": list(eq.diagnostics),
+        },
+    }
+
+
+def _to_vec3(raw: Any) -> tuple[float, float, float]:
+    return (float(raw[0]), float(raw[1]), float(raw[2]))
+
+
+def _deserialize_reactions(raw: Any) -> LoadCaseReactionsReport | None:
+    if not isinstance(raw, dict):
+        return None
+    eq = raw["equilibrium"]
+    return LoadCaseReactionsReport(
+        load_case_id=str(raw["load_case_id"]),
+        force_unit=str(raw["force_unit"]),
+        moment_unit=str(raw["moment_unit"]),
+        total_reaction_force=_to_vec3(raw["total_reaction_force"]),
+        total_reaction_moment=_to_vec3(raw["total_reaction_moment"]),
+        total_force_magnitude=float(raw["total_force_magnitude"]),
+        total_moment_magnitude=float(raw["total_moment_magnitude"]),
+        supports=tuple(
+            SupportReactionSummary(
+                region_id=str(s["region_id"]),
+                support_name=str(s["support_name"]),
+                support_set_name=(
+                    str(s["support_set_name"]) if s.get("support_set_name") is not None else None
+                ),
+                support_type=str(s["support_type"]),
+                node_count=int(s["node_count"]),
+                centroid=_to_vec3(s["centroid"]),
+                force_global=_to_vec3(s["force_global"]),
+                moment_global=_to_vec3(s["moment_global"]),
+                moment_about_centroid=_to_vec3(s["moment_about_centroid"]),
+                force_magnitude=float(s["force_magnitude"]),
+                moment_magnitude=float(s["moment_magnitude"]),
+                force_local=_to_vec3(s["force_local"]) if s.get("force_local") else None,
+                moment_local=_to_vec3(s["moment_local"]) if s.get("moment_local") else None,
+            )
+            for s in raw.get("supports", [])
+        ),
+        support_sets=tuple(
+            ReactionSetSummary(
+                set_name=str(st["set_name"]),
+                support_count=int(st["support_count"]),
+                centroid=_to_vec3(st["centroid"]),
+                force_global=_to_vec3(st["force_global"]),
+                moment_global=_to_vec3(st["moment_global"]),
+                force_magnitude=float(st["force_magnitude"]),
+                moment_magnitude=float(st["moment_magnitude"]),
+            )
+            for st in raw.get("support_sets", [])
+        ),
+        equilibrium=StaticEquilibriumReport(
+            reference_origin=_to_vec3(eq["reference_origin"]),
+            external_force_sum=_to_vec3(eq["external_force_sum"]),
+            reaction_force_sum=_to_vec3(eq["reaction_force_sum"]),
+            force_residual=_to_vec3(eq["force_residual"]),
+            force_residual_norm=float(eq["force_residual_norm"]),
+            relative_force_error=float(eq["relative_force_error"]),
+            external_moment_sum=_to_vec3(eq["external_moment_sum"]),
+            reaction_moment_sum=_to_vec3(eq["reaction_moment_sum"]),
+            moment_residual=_to_vec3(eq["moment_residual"]),
+            moment_residual_norm=float(eq["moment_residual_norm"]),
+            relative_moment_error=float(eq["relative_moment_error"]),
+            force_tolerance=float(eq["force_tolerance"]),
+            moment_tolerance=float(eq["moment_tolerance"]),
+            status=EquilibriumStatus(str(eq["status"])),
+            diagnostics=tuple(str(d) for d in eq.get("diagnostics", [])),
+        ),
+    )
 
 
 def _deserialize_fem_summary(raw: bytes) -> FemResultSummary:
@@ -364,6 +500,7 @@ def _deserialize_fem_summary(raw: bytes) -> FemResultSummary:
                     moment_residual_norm=float(eq["moment_residual_norm"]),
                     is_balanced=bool(eq["is_balanced"]),
                 ),
+                reactions=_deserialize_reactions(item.get("reactions")),
             )
         )
     mesh_id_raw = data.get("mesh_id")

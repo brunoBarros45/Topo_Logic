@@ -33,6 +33,83 @@ class FieldStats:
     unit: str
 
 
+class EquilibriumStatus(StrEnum):
+    """Static equilibrium validation status against configurable tolerances."""
+
+    PASSED = "passed"
+    WARNING = "warning"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class SupportReactionSummary:
+    """Integrated reaction force and moment vector for a single restrained region."""
+
+    region_id: str
+    support_name: str
+    support_set_name: str | None
+    support_type: str
+    node_count: int
+    centroid: tuple[float, float, float]
+    force_global: tuple[float, float, float]
+    moment_global: tuple[float, float, float]
+    moment_about_centroid: tuple[float, float, float]
+    force_magnitude: float
+    moment_magnitude: float
+    force_local: tuple[float, float, float] | None = None
+    moment_local: tuple[float, float, float] | None = None
+
+
+@dataclass(frozen=True)
+class ReactionSetSummary:
+    """Grouped reaction resultant across supports sharing a support_set_name."""
+
+    set_name: str
+    support_count: int
+    centroid: tuple[float, float, float]
+    force_global: tuple[float, float, float]
+    moment_global: tuple[float, float, float]
+    force_magnitude: float
+    moment_magnitude: float
+
+
+@dataclass(frozen=True)
+class StaticEquilibriumReport:
+    """Full 3D vector equilibrium audit of external loads and recovered reactions."""
+
+    reference_origin: tuple[float, float, float]
+    external_force_sum: tuple[float, float, float]
+    reaction_force_sum: tuple[float, float, float]
+    force_residual: tuple[float, float, float]
+    force_residual_norm: float
+    relative_force_error: float
+    external_moment_sum: tuple[float, float, float]
+    reaction_moment_sum: tuple[float, float, float]
+    moment_residual: tuple[float, float, float]
+    moment_residual_norm: float
+    relative_moment_error: float
+    force_tolerance: float
+    moment_tolerance: float
+    status: EquilibriumStatus
+    diagnostics: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LoadCaseReactionsReport:
+    """Per-support, per-set, total reaction resultants and equilibrium validation."""
+
+    load_case_id: str
+    force_unit: str
+    moment_unit: str
+    supports: tuple[SupportReactionSummary, ...]
+    support_sets: tuple[ReactionSetSummary, ...]
+    total_reaction_force: tuple[float, float, float]
+    total_reaction_moment: tuple[float, float, float]
+    total_force_magnitude: float
+    total_moment_magnitude: float
+    equilibrium: StaticEquilibriumReport
+
+
 @dataclass(frozen=True)
 class LoadCaseFemSummary:
     """Post-processed FEM summary for a single load case."""
@@ -43,6 +120,7 @@ class LoadCaseFemSummary:
     von_mises_stats: FieldStats
     min_safety_factor: float
     equilibrium: EquilibriumCheck
+    reactions: LoadCaseReactionsReport | None = None
 
 
 @dataclass(frozen=True)

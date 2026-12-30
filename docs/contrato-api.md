@@ -12,7 +12,7 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.6.6a0",
+      "version": "0.6.7a0",
       "execution_mode": "local_first",
       "supported_formats": ["obj", "ply", "step", "stl"],
       "gmsh_available": true,
@@ -61,6 +61,11 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
 - `GET /api/v1/jobs/{job_id}/fields/{load_case_id}?field=displacement|displacement_magnitude|von_mises|safety_factor` (`200 OK`, `application/octet-stream`) — Devuelve buffer binario little-endian `Float32` con headers `X-Topo-Dtype`, `X-Topo-Shape`, `X-Topo-Unit`, `X-Topo-Min`, `X-Topo-Max`.
 - `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior con todos los `PointData` FEM para renderizado interactivo en `VTK.js`.
 - `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}.vtu` (`200 OK`, `application/octet-stream`) — Malla volumétrica completa + resultados nodales en `VTK XML UnstructuredGrid` para ParaView/auditoría externa.
+- `GET /api/v1/jobs/{job_id}/reactions.csv?load_case_id=...` (`200 OK`, `text/csv`) — Exporta reacciones traslacionales/rotacionales globales y locales (`Rx..Mz`) por apoyo y total.
+- `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}/histogram?field=von_mises&bins=16` (`200 OK`) — Histograma de distribución de tensiones/deformaciones nodales.
+- `POST /api/v1/jobs/{job_id}/fem-results/{load_case_id}/path-plot` (`200 OK`) — Muestrea un campo escalar a lo largo de un segmento `A → B`.
+- `GET /api/v1/jobs/{job_id}/report.html` (`200 OK`, `text/html`) — Informe técnico imprimible con telemetría, resultados FEM, tabla de reacciones y estado de equilibrio.
+- `GET /api/v1/projects/{project_id}/export.topologic.zip` (`200 OK`, `application/zip`) y `POST /api/v1/projects/import-bundle` (`201 Created`) — Empaquetado/restauración portátil del proyecto.
 
 ### 1.7. Optimización Topológica 3D, Historial y Artefactos `.vti`/`.vtu`/`.glb`/`.stl` (Fases 3 y 4)
 - `POST /api/v1/projects/{project_id}/studies/topopt` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id` (malla `H8`), `unit_system`, `material`, `regions`, `supports`, `load_cases[]`, `target_volume_fraction`, `penalty`, `filter_kind` (`cone_density` | `heaviside_projection`), `optimizer_kind` (`oc` | `mma`), `stress_constraint` (`enabled`, `max_von_mises`, `p_norm_exponent`, `use_adaptive_scaling`) y `design_zones[]` (`passive_solid` | `passive_void`).

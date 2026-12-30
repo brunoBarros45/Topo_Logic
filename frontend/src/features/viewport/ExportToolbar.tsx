@@ -53,6 +53,28 @@ export function ExportToolbar({
             <Download className="h-3 w-3" aria-hidden="true" />
             <span>{t("downloadVtp")}</span>
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              triggerDownload(
+                `/api/v1/jobs/${jobId}/reactions.csv?load_case_id=${encodeURIComponent(loadCaseId)}`,
+              )
+            }
+          >
+            <Download className="h-3 w-3" aria-hidden="true" />
+            <span>{t("reactionsCsvBtn")}</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              window.open(`/api/v1/jobs/${jobId}/report.html`, "_blank", "noopener,noreferrer")
+            }
+          >
+            <Download className="h-3 w-3" aria-hidden="true" />
+            <span>{t("htmlReportBtn")}</span>
+          </Button>
         </>
       )}
 

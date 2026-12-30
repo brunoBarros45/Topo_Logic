@@ -64,6 +64,7 @@ export interface WorkspaceState {
   activeGeometryId: string | null;
   activeMeshId: string | null;
   activeJobId: string | null;
+  compareJobId: string | null;
   uiMode: UiMode;
   wizardStep: WizardStep;
   meshQuality: MeshQuality;
@@ -81,6 +82,7 @@ export interface WorkspaceState {
   setActiveGeometryId: (geometryId: string | null) => void;
   setActiveMeshId: (meshId: string | null) => void;
   setActiveJobId: (jobId: string | null) => void;
+  setCompareJobId: (jobId: string | null) => void;
   setUiMode: (mode: UiMode) => void;
   setWizardStep: (step: WizardStep) => void;
   setMeshQuality: (quality: MeshQuality) => void;
@@ -100,6 +102,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   activeGeometryId: null,
   activeMeshId: null,
   activeJobId: null,
+  compareJobId: null,
   uiMode: readInitialUiMode(),
   wizardStep: 1,
   meshQuality: "medium",
@@ -119,6 +122,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       activeGeometryId: null,
       activeMeshId: null,
       activeJobId: null,
+      compareJobId: null,
       meshQualityMapActive: false,
       viewportMode: "setup",
     }),
@@ -127,10 +131,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       activeGeometryId,
       activeMeshId: null,
       activeJobId: null,
+      compareJobId: null,
       meshQualityMapActive: false,
     }),
   setActiveMeshId: (activeMeshId) => set({ activeMeshId }),
   setActiveJobId: (activeJobId) => set({ activeJobId }),
+  setCompareJobId: (compareJobId) => set({ compareJobId }),
   setUiMode: (uiMode) => {
     try {
       localStorage.setItem(UI_MODE_STORAGE_KEY, uiMode);
