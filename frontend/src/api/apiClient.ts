@@ -2,6 +2,7 @@ import type {
   BucklingResultSummaryResponse,
   BucklingStudyRequest,
   ElementType,
+  EngineeringTemplateSpec,
   ErrorEnvelope,
   FatigueResultSummaryResponse,
   FatigueStudyRequest,
@@ -25,12 +26,14 @@ import type {
   PathPlotResponse,
   PreFlightReportResponse,
   ProjectResponse,
+  TemplateInstantiateResponse,
   TopOptHistoryResponse,
   TopOptResultSummaryResponse,
   TopOptRevalidationResponse,
   TopOptStudyCreateRequest,
   UnitSystem,
   VolumeMeshResponse,
+  VvReportResponse,
 } from "@/api/types";
 
 export class ApiError extends Error {
@@ -326,5 +329,15 @@ export const apiClient = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       },
+    ),
+
+  fetchVvBenchmarks: () => fetchJson<VvReportResponse>("/api/v1/vv/benchmarks"),
+
+  listTemplates: () => fetchJson<EngineeringTemplateSpec[]>("/api/v1/templates"),
+
+  instantiateTemplate: (projectId: string, templateId: string) =>
+    fetchJson<TemplateInstantiateResponse>(
+      `/api/v1/projects/${projectId}/templates/${encodeURIComponent(templateId)}`,
+      { method: "POST" },
     ),
 };

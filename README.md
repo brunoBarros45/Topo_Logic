@@ -12,7 +12,7 @@
 
 > *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
-> **Current Status:** **Active Alpha (`v0.6.11-alpha`)** — **Phase 4.6.9 Complete** (Parametric Sweeps over infill/load/angle/materials, One-At-a-Time Tornado Sensitivity Charts, and Multi-Objective Pareto Frontier Explorer across mass, compliance, displacement, stress & cost), **Phases 4.6.1–4.6.8 Complete**. **Phase 4.6.10** (Formal V&V Suite, Guided Templates & Batch CLI/API) is next.
+> **Current Status:** **Active Alpha (`v0.6.12-alpha`)** — **Phase 4.6 Complete (All 10 Sub-Phases 4.6.1–4.6.10 Done!)** — Formal V&V Benchmark Suite & Maturity Badges (`Verified`/`Experimental`), 4 Guided Engineering Templates, and reproducible Batch CLI/API (`topo-logic vv`, `topo-logic batch`), alongside static FEM (`H8` B-bar / `HEX20` / `C3D10`), reactions & equilibrium, modal, Euler buckling, high-cycle fatigue S-N, TopOpt manufacturing constraints + mandatory re-validation, parametric sweeps & Pareto explorer, and `.topologic.zip`. **Phase 5** (Autodesk Fusion 360 Add-In & Cloud Infrastructure) is next.
 
 ---
 
@@ -150,6 +150,8 @@ python3 -m venv .venv
 ```bash
 .venv/bin/topo-logic info
 .venv/bin/topo-logic serve --host 127.0.0.1 --port 8000
+.venv/bin/topo-logic vv [--json]
+.venv/bin/topo-logic batch spec.json --output report.json
 ```
 
 - By default, `topo-logic serve` **clears previous SQLite data & artifacts on startup** so every launch begins with a clean workspace (zero preloaded parts or stale simulation history). Pass `--persist-data` if you explicitly want to keep data across server restarts, or `--data-dir <path>` to customize storage.

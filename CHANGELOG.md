@@ -4,6 +4,13 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.12-alpha] - 2026-12-30 — Phase 4.6.10: Formal V&V Suite, Guided Templates & Batch CLI/API (Phase 4.6 Complete)
+
+### Added
+- **Formal V&V Benchmark Suite & Maturity Badges (`vv_benchmarks.py`, `VvReportModal.tsx`, `tests/benchmarks/test_vv_suite.py`)**: Automated analytical benchmark suite covering axial/cantilever reaction equilibrium, Euler-Bernoulli modal frequency ($f_1$), Euler column buckling ($\lambda_{\text{cr}}$), TopOpt cone filter adjoint FD check, Kirsch $K_t$, Lamé thick cylinder, and Saint-Venant torsion references, plus `Verified` / `Experimental` maturity badges surfaced in UI and API.
+- **Guided Engineering Templates (`templates.py`, `Step1ModelMaterial.tsx`)**: 4 pure-NumPy/Trimesh watertight STL parametric templates (`bracket_3dprint`, `torsion_shaft`, `slender_column`, `bolted_plate`) instantiable in 1 click.
+- **Reproducible Batch Runner & CLI (`batch_runner.py`, `routers/vv.py`, `cli/main.py`)**: Added `GET /api/v1/vv/benchmarks`, `GET /api/v1/templates`, `POST /api/v1/projects/{id}/templates/{tid}`, `POST /api/v1/batch/execute`, and CLI commands `topo-logic vv [--json]` and `topo-logic batch <spec.json> [--output <report.json>]`.
+
 ## [0.6.11-alpha] - 2026-12-30 — Phase 4.6.9: Parametric Sweeps, Tornado Sensitivity & Pareto Explorer
 
 ### Added

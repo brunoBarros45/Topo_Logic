@@ -81,7 +81,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 
 ---
 
-## Phase 4.6 — Verifiable CAE Platform & Advanced Structural Solvers (10 Sub-Phases) 📋 Planned
+## Phase 4.6 — Verifiable CAE Platform & Advanced Structural Solvers (10 Sub-Phases) ✅ Done
 
 > **Scope Policy:** Clean ephemeral startup remains default (`--persist-data` opt-in, plus explicit `.topologic.zip` project save/load). **No AI assistants** are included anywhere in `Topo_Logic`. Multi-body nonlinear contact, incremental J2/hyperelastic FEM, transient/PSD dynamics, and thermo-mechanics are deferred to **Phase 6+**.
 
@@ -138,7 +138,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - **Parametric & Sensitivity Engine**: automated batch sweeps over infill %, FDM walls, load magnitude/angle, material properties, or band/geometry parameters, producing **Tornado sensitivity charts** and run tables.
 - **Multi-Objective Pareto Explorer**: simultaneous trade-off discovery across **Mass (`g`)**, **Compliance / Stiffness**, **Max Displacement**, **Max Stress**, and **Estimated Cost (`$`)**, presenting an interactive **Pareto frontier** of non-dominated alternatives.
 
-### Phase 4.6.10 — Formal V&V Benchmark Suite, Guided Templates & Batch CLI/API
+### Phase 4.6.10 — Formal V&V Benchmark Suite, Guided Templates & Batch CLI/API ✅ Done
 - **Independent Verification & Validation Suite (`tests/benchmarks/` + UI/CLI V&V Report)**: Kirsch plate with hole ($K_t = 3$), Lamé thick cylinder, Saint-Venant torsion, Euler column buckling, Euler-Bernoulli modal beam, **5 automated reaction & equilibrium benchmarks** (Cantilever, Simply Supported Beam, Axially Loaded Bar, Symmetric Plate, Multiple Loadcases), FD sensitivity checks, and visible **`Verified` / `Experimental` maturity badges** per module.
 - **Guided Engineering Templates** (3D-printed bracket, torsion shaft, slender column, bolted plate).
 - **Reproducible Batch Execution (`topo-logic batch` & REST/JSON)** for scripted studies without any AI layer.

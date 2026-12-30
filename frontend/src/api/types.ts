@@ -792,3 +792,49 @@ export interface ParametricSweepReportResponse {
   pareto_front_ids: string[];
   solve_time_ms: number;
 }
+
+export interface ModuleMaturityBadge {
+  module_id: string;
+  name: string;
+  status: "verified" | "experimental";
+  evidence: string;
+}
+
+export interface VvBenchmarkCase {
+  id: string;
+  name: string;
+  category: string;
+  analytical_value: number;
+  numerical_value: number;
+  relative_error_pct: number;
+  tolerance_pct: number;
+  passed: boolean;
+  unit: string;
+  notes: string;
+}
+
+export interface VvReportResponse {
+  all_passed: boolean;
+  passed_count: number;
+  total_count: number;
+  badges: ModuleMaturityBadge[];
+  cases: VvBenchmarkCase[];
+}
+
+export interface EngineeringTemplateSpec {
+  id: string;
+  name: string;
+  description: string;
+  filename: string;
+  recommended_material: string;
+  recommended_study: string;
+  target_element_size: number;
+}
+
+export interface TemplateInstantiateResponse {
+  template_id: string;
+  geometry_id: string;
+  mesh_id: string;
+  recommended_material: string;
+  recommended_study: string;
+}

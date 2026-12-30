@@ -1,7 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Box, CheckCircle2, FileUp, ShieldAlert } from "lucide-react";
 import { useId, useMemo, useRef, useState, type DragEvent } from "react";
 
+import { apiClient } from "@/api/apiClient";
 import {
+  queryKeys,
   useGenerateMeshMutation,
   useGeometriesQuery,
   useHealthQuery,
@@ -69,8 +72,30 @@ export function Step1ModelMaterial() {
   const uploadMutation = useUploadGeometryMutation(activeProjectId);
   const meshMutation = useGenerateMeshMutation(activeProjectId);
 
+  const qc = useQueryClient();
   const [dragging, setDragging] = useState(false);
+  const [loadingTpl, setLoadingTpl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLoadTemplate = async (templateId: string) => {
+    if (!activeProjectId) return;
+    setLoadingTpl(templateId);
+    try {
+      const res = await apiClient.instantiateTemplate(activeProjectId, templateId);
+      resetStudy();
+      setMaterialPresetId(res.recommended_material);
+      setActiveGeometryId(res.geometry_id);
+      setActiveMeshId(res.mesh_id);
+      setViewportMode("setup");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.geometries(activeProjectId) }),
+        qc.invalidateQueries({ queryKey: queryKeys.meshes(activeProjectId) }),
+      ]);
+      announce(`Plantilla cargada: ${templateId}`);
+    } finally {
+      setLoadingTpl(null);
+    }
+  };
   const unitSelectId = useId();
   const meshToggleId = useId();
 
@@ -245,6 +270,30 @@ export function Step1ModelMaterial() {
           >
             {uploadMutation.isPending ? "..." : t("uploadAction")}
           </Button>
+          <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2 text-left">
+            <div className="mb-1 text-[10px] text-[var(--text-muted)]">
+              Plantillas guiadas (1 clic):
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                { id: "bracket_3dprint", label: "Soporte L 3D" },
+                { id: "torsion_shaft", label: "Eje torsión" },
+                { id: "slender_column", label: "Columna pandeo" },
+                { id: "bolted_plate", label: "Placa Kirsch" },
+              ].map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  disabled={!activeProjectId || loadingTpl !== null}
+                  onClick={() => void handleLoadTemplate(tpl.id)}
+                  data-testid={`template-btn-${tpl.id}`}
+                  className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1 text-[10px] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
+                >
+                  {loadingTpl === tpl.id ? "..." : tpl.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {(uploadMutation.isError || meshMutation.isError) && (
