@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from topo_logic.domain.exceptions import DomainValidationError, InvalidGeometryError
 from topo_logic.domain.geometry import ElementType
-from topo_logic.domain.materials import IsotropicMaterial
+from topo_logic.domain.materials import IsotropicMaterial, LayerOrientation
 from topo_logic.domain.study import H8Formulation
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
 
@@ -479,11 +479,69 @@ def c3d10_gauss_batches(
     return batches
 
 
+def transversely_isotropic_constitutive_matrix(
+    e_par: float,
+    nu_par: float,
+    e_perp: float,
+    g_perp: float,
+    layer_axis: LayerOrientation = LayerOrientation.Z,
+) -> NDArray[np.float64]:
+    """Build SPD 6x6 transversely isotropic Hooke matrix C in Voigt [xx,yy,zz,yz,xz,xy]."""
+    # Local frame: axis 0,1 are in-plane (isotropic), axis 2 is layer-normal (weak axis)
+    nu_31_raw = nu_par * math.sqrt(e_perp / e_par)
+    nu_31_max = math.sqrt(max(1e-6, 0.45 * (1.0 - nu_par) * (e_perp / e_par)))
+    nu_31 = min(nu_31_raw, nu_31_max)
+    g_par = e_par / (2.0 * (1.0 + nu_par))
+
+    s_local = np.zeros((6, 6), dtype=np.float64)
+    s_local[0, 0] = 1.0 / e_par
+    s_local[1, 1] = 1.0 / e_par
+    s_local[2, 2] = 1.0 / e_perp
+    s_local[0, 1] = s_local[1, 0] = -nu_par / e_par
+    s_local[0, 2] = s_local[2, 0] = -nu_31 / e_perp
+    s_local[1, 2] = s_local[2, 1] = -nu_31 / e_perp
+    s_local[3, 3] = 1.0 / g_perp  # yz
+    s_local[4, 4] = 1.0 / g_perp  # xz
+    s_local[5, 5] = 1.0 / g_par   # xy
+
+    c_local = np.linalg.inv(s_local)
+    c_local = 0.5 * (c_local + c_local.T)
+
+    if layer_axis is LayerOrientation.Z:
+        return c_local
+    if layer_axis is LayerOrientation.X:
+        # Swap axes 0 (X) and 2 (Z): normal [xx,yy,zz]->[2,1,0], shear [yz,xz,xy]->[xy,xz,yz]
+        perm = [2, 1, 0, 5, 4, 3]
+        return np.ascontiguousarray(c_local[np.ix_(perm, perm)])
+    # LayerOrientation.Y: swap axes 1 (Y) and 2 (Z): shear [yz,xz,xy]->[yz,xy,xz]
+    perm = [0, 2, 1, 3, 5, 4]
+    return np.ascontiguousarray(c_local[np.ix_(perm, perm)])
+
+
+def constitutive_matrix_for_material(material: IsotropicMaterial) -> NDArray[np.float64]:
+    """Return 6x6 Hooke matrix (isotropic or transversely isotropic when FDM orthotropy is on)."""
+    ortho = material.orthotropy
+    if ortho is not None and ortho.enabled:
+        e_par = material.youngs_modulus
+        g_par = e_par / (2.0 * (1.0 + material.poissons_ratio))
+        e_perp = e_par * ortho.e_interlayer_ratio
+        g_perp = g_par * ortho.g_interlayer_ratio
+        return transversely_isotropic_constitutive_matrix(
+            e_par=e_par,
+            nu_par=material.poissons_ratio,
+            e_perp=e_perp,
+            g_perp=g_perp,
+            layer_axis=ortho.layer_axis,
+        )
+    return isotropic_constitutive_matrix(material.youngs_modulus, material.poissons_ratio)
+
+
 def assemble_global_stiffness(
     mesh: VolumeMeshData,
     material: IsotropicMaterial,
     element_scale: NDArray[np.float64] | None = None,
     h8_formulation: H8Formulation = H8Formulation.B_BAR,
+    element_d_matrices: NDArray[np.float64] | None = None,
 ) -> sp.csc_matrix:
     """Assemble global sparse symmetric stiffness matrix K in CSC format."""
     n_nodes = len(mesh.nodes)
@@ -496,8 +554,12 @@ def assemble_global_stiffness(
         raise DomainValidationError(
             "element_scale length must match number of volumetric elements."
         )
+    if element_d_matrices is not None and element_d_matrices.shape != (n_elem, 6, 6):
+        raise DomainValidationError(
+            "element_d_matrices must have shape (n_elem, 6, 6)."
+        )
 
-    d_matrix = isotropic_constitutive_matrix(material.youngs_modulus, material.poissons_ratio)
+    d_matrix = constitutive_matrix_for_material(material)
     nodes_per_elem = mesh.elements.shape[1]
     dofs_per_elem = 3 * nodes_per_elem
 
@@ -506,7 +568,11 @@ def assemble_global_stiffness(
     ).reshape(n_elem, dofs_per_elem)
 
     # Fast vectorized assembly path for uniform H8 voxel grids
-    if mesh.element_type is ElementType.H8 and mesh.voxel_pitch is not None:
+    if (
+        mesh.element_type is ElementType.H8
+        and mesh.voxel_pitch is not None
+        and element_d_matrices is None
+    ):
         hx, hy, hz = mesh.voxel_pitch
         k0 = (
             h8_brick_stiffness_b_bar(hx, hy, hz, d_matrix)
@@ -524,7 +590,11 @@ def assemble_global_stiffness(
         return sp.coo_matrix((vals, (rows, cols)), shape=(ndof, ndof)).tocsc()
 
     # Fast vectorized assembly path for uniform HEX20 voxel grids
-    if mesh.element_type is ElementType.HEX20 and mesh.voxel_pitch is not None:
+    if (
+        mesh.element_type is ElementType.HEX20
+        and mesh.voxel_pitch is not None
+        and element_d_matrices is None
+    ):
         hx, hy, hz = mesh.voxel_pitch
         k0 = hex20_brick_stiffness(hx, hy, hz, d_matrix)
         scales = (
@@ -548,7 +618,10 @@ def assemble_global_stiffness(
     if mesh.element_type is ElementType.C3D4:
         coords_all = mesh.nodes[mesh.elements]
         b_mats, volumes = c3d4_batch_b_and_vol(coords_all)
-        db = np.einsum("ij,ejk->eik", d_matrix, b_mats)
+        if element_d_matrices is not None:
+            db = np.einsum("eij,ejk->eik", element_d_matrices, b_mats)
+        else:
+            db = np.einsum("ij,ejk->eik", d_matrix, b_mats)
         ke_all = np.einsum("eji,ejk,e->eik", b_mats, db, volumes * scales)
         ke_all = 0.5 * (ke_all + ke_all.transpose(0, 2, 1))
         return sp.coo_matrix((ke_all.ravel(), (rows, cols)), shape=(ndof, ndof)).tocsc()
@@ -557,7 +630,10 @@ def assemble_global_stiffness(
         coords_all = mesh.nodes[mesh.elements]
         ke_all = np.zeros((n_elem, 30, 30), dtype=np.float64)
         for b_mats, dv in c3d10_gauss_batches(coords_all):
-            db = np.einsum("ij,ejk->eik", d_matrix, b_mats)
+            if element_d_matrices is not None:
+                db = np.einsum("eij,ejk->eik", element_d_matrices, b_mats)
+            else:
+                db = np.einsum("ij,ejk->eik", d_matrix, b_mats)
             ke_all += np.einsum("eji,ejk,e->eik", b_mats, db, dv * scales)
         ke_all = 0.5 * (ke_all + ke_all.transpose(0, 2, 1))
         return sp.coo_matrix((ke_all.ravel(), (rows, cols)), shape=(ndof, ndof)).tocsc()
@@ -567,13 +643,14 @@ def assemble_global_stiffness(
 
     for e_idx in range(n_elem):
         coords = mesh.nodes[mesh.elements[e_idx]]
+        d_e = element_d_matrices[e_idx] if element_d_matrices is not None else d_matrix
         if mesh.element_type is ElementType.H8:
             if h8_formulation is H8Formulation.B_BAR:
-                ke, _, _ = h8_general_stiffness_b_bar(coords, d_matrix)
+                ke, _, _ = h8_general_stiffness_b_bar(coords, d_e)
             else:
-                ke, _, _ = h8_general_stiffness_and_center_b(coords, d_matrix)
+                ke, _, _ = h8_general_stiffness_and_center_b(coords, d_e)
         elif mesh.element_type is ElementType.HEX20:
-            ke = hex20_general_stiffness(coords, d_matrix)
+            ke = hex20_general_stiffness(coords, d_e)
         else:
             raise DomainValidationError(f"Unsupported element type '{mesh.element_type.value}'.")
 

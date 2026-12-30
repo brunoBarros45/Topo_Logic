@@ -154,16 +154,39 @@ export function Step4CalculateResults() {
   const hasLoad = totalLoads > 0 && !needsSecondWringLoad;
   const canSubmit = hasGeometry && hasFixed && hasLoad;
 
-  const buildPayloadBase = (meshId: string, elementType: ElementType) => ({
-    geometry_id: activeGeometryId!,
-    mesh_id: meshId,
-    unit_system: s.unitSystem,
-    material: {
+  const buildMaterialPayload = () => {
+    const orthoPayload = s.orthotropy.enabled ? s.orthotropy : null;
+    if (s.useCustomMaterial) {
+      return {
+        name: s.customMaterial.name,
+        youngs_modulus: s.customMaterial.youngs_modulus,
+        poissons_ratio: s.customMaterial.poissons_ratio,
+        yield_strength: s.customMaterial.yield_strength,
+        density: s.customMaterial.density,
+        relative_density: coreRelativeDensity,
+        shell_fraction: shellFraction,
+        infill_pattern: s.infillPattern,
+        provenance: s.customMaterial.provenance,
+        cost_per_kg: s.customMaterial.cost_per_kg,
+        fatigue_endurance_limit: s.customMaterial.fatigue_endurance_limit,
+        fatigue_basquin_slope: s.customMaterial.fatigue_basquin_slope,
+        orthotropy: orthoPayload,
+      };
+    }
+    return {
       preset_id: s.materialPresetId,
       relative_density: coreRelativeDensity,
       shell_fraction: shellFraction,
       infill_pattern: s.infillPattern,
-    },
+      orthotropy: orthoPayload,
+    };
+  };
+
+  const buildPayloadBase = (meshId: string, elementType: ElementType) => ({
+    geometry_id: activeGeometryId!,
+    mesh_id: meshId,
+    unit_system: s.unitSystem,
+    material: buildMaterialPayload(),
     regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
     supports: s.supports,
     load_cases: s.loadCases,
@@ -189,12 +212,7 @@ export function Step4CalculateResults() {
     await convergenceMutation.mutateAsync({
       geometry_id: activeGeometryId!,
       unit_system: s.unitSystem,
-      material: {
-        preset_id: s.materialPresetId,
-        relative_density: coreRelativeDensity,
-        shell_fraction: shellFraction,
-        infill_pattern: s.infillPattern,
-      },
+      material: buildMaterialPayload(),
       regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
       supports: s.supports,
       load_cases: s.loadCases,

@@ -4,6 +4,13 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.5-alpha] - 2026-12-30 — Phase 4.6.3: Custom Material Editor, Expanded Library & FDM Orthotropy
+
+### Added
+- **Expanded 12-Material Library & Metadata (`materials.py`, `GET /api/v1/materials`)**: Added `ABS`, `ASA`, `Nylon PA12`, `PETG-CF`, `Tough Resin (SLA)`, `Stainless 304`, and `Aluminum 7075-T6` alongside enriched `provenance`, `cost_per_kg`, `fatigue_endurance_limit`, and `fatigue_basquin_slope`.
+- **Transversely Isotropic FDM Orthotropy & Per-Region Overrides (`elasticity.py`, `postprocess.py`, `static_fem_solver.py`)**: Implemented SPD 6×6 transversely isotropic constitutive matrix (`X`/`Y`/`Z` layer stacking), conservative inter-layer safety factor, and optional `region_materials` stiffness overrides.
+- **Custom Material Editor UI (`MaterialEditorCard.tsx`)**: Added create/edit/save/validate custom materials library (`localStorage`), JSON import/export, and FDM orthotropy toggles in both Simple and Advanced modes.
+
 ## [0.6.4-alpha] - 2026-12-30 — Phase 4.6.2: Local Mesh Refinement, 3D Quality Map & Convergence Studies
 
 ### Added

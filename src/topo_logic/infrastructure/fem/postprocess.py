@@ -16,10 +16,10 @@ from topo_logic.infrastructure.fem.elasticity import (
     _assemble_b_from_dnds,
     c3d4_batch_b_and_vol,
     c3d10_gauss_batches,
+    constitutive_matrix_for_material,
     h8_b_matrix_at_center,
     h8_general_stiffness_and_center_b,
     hex20_ref_derivatives,
-    isotropic_constitutive_matrix,
 )
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
 
@@ -42,11 +42,12 @@ def recover_nodal_stresses(
     mesh: VolumeMeshData,
     material: IsotropicMaterial,
     u_global: NDArray[np.float64],
+    element_d_matrices: NDArray[np.float64] | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Recover volume-averaged nodal Cauchy stresses and Von Mises equivalent stress."""
     n_nodes = len(mesh.nodes)
     n_elem = len(mesh.elements)
-    d_matrix = isotropic_constitutive_matrix(material.youngs_modulus, material.poissons_ratio)
+    d_matrix = constitutive_matrix_for_material(material)
     dofs_per_elem = 3 * mesh.elements.shape[1]
     edof = (
         3 * mesh.elements[:, :, None] + np.arange(3, dtype=np.int32)[None, None, :]
@@ -60,8 +61,12 @@ def recover_nodal_stresses(
         hx, hy, hz = mesh.voxel_pitch
         b_center = h8_b_matrix_at_center(hx, hy, hz)
         elem_vol = hx * hy * hz
-        db = d_matrix @ b_center  # (6, 24)
-        elem_stress = u_elem @ db.T  # (N_elem, 6)
+        if element_d_matrices is not None:
+            strains = u_elem @ b_center.T
+            elem_stress = np.einsum("eij,ej->ei", element_d_matrices, strains)
+        else:
+            db = d_matrix @ b_center  # (6, 24)
+            elem_stress = u_elem @ db.T  # (N_elem, 6)
         weighted = elem_stress * elem_vol
         for local_node in range(8):
             node_ids = mesh.elements[:, local_node]
@@ -70,7 +75,10 @@ def recover_nodal_stresses(
     elif mesh.element_type is ElementType.C3D4:
         coords_all = mesh.nodes[mesh.elements]
         b_mats, vols = c3d4_batch_b_and_vol(coords_all)
-        elem_stress = np.einsum("ij,ejk,ek->ei", d_matrix, b_mats, u_elem)
+        if element_d_matrices is not None:
+            elem_stress = np.einsum("eij,ejk,ek->ei", element_d_matrices, b_mats, u_elem)
+        else:
+            elem_stress = np.einsum("ij,ejk,ek->ei", d_matrix, b_mats, u_elem)
         weighted = elem_stress * vols[:, None]
         for local_node in range(4):
             node_ids = mesh.elements[:, local_node]
@@ -81,7 +89,10 @@ def recover_nodal_stresses(
         weighted = np.zeros((n_elem, 6), dtype=np.float64)
         vols = np.zeros(n_elem, dtype=np.float64)
         for b_mats, dv in c3d10_gauss_batches(coords_all):
-            sigma_g = np.einsum("ij,ejk,ek->ei", d_matrix, b_mats, u_elem)
+            if element_d_matrices is not None:
+                sigma_g = np.einsum("eij,ejk,ek->ei", element_d_matrices, b_mats, u_elem)
+            else:
+                sigma_g = np.einsum("ij,ejk,ek->ei", d_matrix, b_mats, u_elem)
             weighted += sigma_g * dv[:, None]
             vols += dv
         for local_node in range(10):
@@ -102,8 +113,14 @@ def recover_nodal_stresses(
                         b_mat = _assemble_b_from_dnds(
                             hex20_ref_derivatives(xi, eta, zeta) * scale_vec
                         )
-                        db = d_matrix @ b_mat
-                        weighted += (u_elem @ db.T) * det_j
+                        if element_d_matrices is not None:
+                            strains = u_elem @ b_mat.T
+                            weighted += (
+                                np.einsum("eij,ej->ei", element_d_matrices, strains) * det_j
+                            )
+                        else:
+                            db = d_matrix @ b_mat
+                            weighted += (u_elem @ db.T) * det_j
             for local_node in range(20):
                 node_ids = mesh.elements[:, local_node]
                 np.add.at(nodal_stress_acc, node_ids, weighted)
@@ -113,6 +130,7 @@ def recover_nodal_stresses(
                 elem_nodes = mesh.elements[e_idx]
                 coords = mesh.nodes[elem_nodes]
                 ue = u_elem[e_idx]
+                d_e = element_d_matrices[e_idx] if element_d_matrices is not None else d_matrix
                 sig_acc = np.zeros(6, dtype=np.float64)
                 vol_acc = 0.0
                 for xi in (-gp, gp):
@@ -122,7 +140,7 @@ def recover_nodal_stresses(
                             jac = dn_ref @ coords
                             det_j = float(np.linalg.det(jac))
                             b_mat = _assemble_b_from_dnds(np.linalg.solve(jac, dn_ref))
-                            sig_acc += (d_matrix @ (b_mat @ ue)) * det_j
+                            sig_acc += (d_e @ (b_mat @ ue)) * det_j
                             vol_acc += det_j
                 nodal_stress_acc[elem_nodes] += sig_acc
                 nodal_vol_acc[elem_nodes] += vol_acc
@@ -131,8 +149,9 @@ def recover_nodal_stresses(
             elem_nodes = mesh.elements[e_idx]
             coords = mesh.nodes[elem_nodes]
             ue = u_elem[e_idx]
-            _, b_mat, vol = h8_general_stiffness_and_center_b(coords, d_matrix)
-            elem_stress = d_matrix @ (b_mat @ ue)
+            d_e = element_d_matrices[e_idx] if element_d_matrices is not None else d_matrix
+            _, b_mat, vol = h8_general_stiffness_and_center_b(coords, d_e)
+            elem_stress = d_e @ (b_mat @ ue)
 
             nodal_stress_acc[elem_nodes] += elem_stress * vol
             nodal_vol_acc[elem_nodes] += vol

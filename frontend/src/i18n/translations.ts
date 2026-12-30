@@ -287,6 +287,16 @@ export const TRANSLATIONS = {
     convergenceSingularity: "Posible singularidad de tensiones detectada",
     helpConvergence:
       "Ejecuta automáticamente FEM en 3 niveles (Baja → Media → Alta) para medir cuánto cambian el desplazamiento, la energía de deformación y la tensión máxima.",
+    customMaterialTitle: "Material personalizado",
+    fdmOrthotropyTitle: "Ortotropía FDM (por capas)",
+    layerAxisLabel: "Eje de capas",
+    provenanceLabel: "Origen de datos",
+    costPerKgLabel: "Costo ($/kg)",
+    saveMaterialBtn: "Guardar en biblioteca",
+    exportJsonBtn: "Exportar JSON",
+    importJsonBtn: "Importar JSON",
+    helpOrthotropy:
+      "Modela impresión 3D FDM transversalmente isotrópica: reduce módulo elástico, cortante y resistencia entre capas respecto al plano de impresión.",
   },
   en: {
     appName: "Topo_Logic",
@@ -573,6 +583,16 @@ export const TRANSLATIONS = {
     convergenceSingularity: "Suspected stress singularity detected",
     helpConvergence:
       "Automatically solves FEM across 3 mesh tiers (Coarse → Medium → Fine) to track displacement, strain energy, and peak stress relative changes.",
+    customMaterialTitle: "Custom material",
+    fdmOrthotropyTitle: "FDM Orthotropy (layers)",
+    layerAxisLabel: "Layer axis",
+    provenanceLabel: "Data provenance",
+    costPerKgLabel: "Cost ($/kg)",
+    saveMaterialBtn: "Save to library",
+    exportJsonBtn: "Export JSON",
+    importJsonBtn: "Import JSON",
+    helpOrthotropy:
+      "Models transversely isotropic FDM 3D prints by reducing elastic modulus, shear modulus, and yield strength across the build-layer axis.",
   },
 } as const;
 

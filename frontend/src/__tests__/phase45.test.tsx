@@ -135,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.4a0",
+              version: "0.6.5a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
@@ -451,5 +451,20 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(useWorkspaceStore.getState().meshQualityMetric).toBe("aspect_ratio");
     ws.setActiveGeometryId("geom-next");
     expect(useWorkspaceStore.getState().meshQualityMapActive).toBe(false);
+  });
+
+  it("supports FDM orthotropy configuration and custom material library persistence", () => {
+    const store = useStudyBuilderStore.getState();
+    store.setOrthotropy({ enabled: true, layer_axis: "X", e_interlayer_ratio: 0.55 });
+    expect(useStudyBuilderStore.getState().orthotropy.enabled).toBe(true);
+    expect(useStudyBuilderStore.getState().orthotropy.layer_axis).toBe("X");
+    store.setCustomMaterialField("name", "My Custom PETG");
+    store.saveCustomMaterialToLibrary();
+    expect(
+      useStudyBuilderStore
+        .getState()
+        .customMaterialsLibrary.some((m) => m.name === "My Custom PETG"),
+    ).toBe(true);
+    store.setOrthotropy({ enabled: false, layer_axis: "Z", e_interlayer_ratio: 0.65 });
   });
 });

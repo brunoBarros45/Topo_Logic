@@ -114,6 +114,18 @@ class StressConstraintConfig:
 
 
 @dataclass(frozen=True)
+class RegionMaterialAssignment:
+    """Optional material override applied to elements touching a named region."""
+
+    region_id: str
+    material: IsotropicMaterial
+
+    def __post_init__(self) -> None:
+        if not self.region_id.strip():
+            raise DomainValidationError("RegionMaterialAssignment region_id must not be empty.")
+
+
+@dataclass(frozen=True)
 class FemStudyConfig:
     """Complete specification for a multi-loadcase 3D linear static FEM study."""
 
@@ -127,6 +139,7 @@ class FemStudyConfig:
     section_band: SectionBandConfig | None = None
     soft_springs: bool = False
     h8_formulation: H8Formulation = H8Formulation.B_BAR
+    region_materials: tuple[RegionMaterialAssignment, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.geometry_id.strip():
@@ -141,6 +154,12 @@ class FemStudyConfig:
         if len(region_ids) != len(set(region_ids)):
             raise DomainValidationError("BoundaryRegion IDs within a study must be unique.")
         known_regions = set(region_ids)
+
+        for rm in self.region_materials:
+            if rm.region_id not in known_regions:
+                raise DomainValidationError(
+                    f"RegionMaterialAssignment references unknown region_id '{rm.region_id}'."
+                )
 
         for support in self.supports:
             if support.region_id not in known_regions:

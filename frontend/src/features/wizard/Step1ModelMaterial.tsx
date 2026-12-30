@@ -10,6 +10,7 @@ import {
   useMeshEstimateQuery,
   useUploadGeometryMutation,
 } from "@/api/queries";
+import { MaterialEditorCard } from "@/features/materials/MaterialEditorCard";
 import { MeshQualityCard } from "@/features/meshing/MeshQualityCard";
 import type { ElementType, InfillPattern, MeshQuality, UnitSystem } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
@@ -534,6 +535,8 @@ export function Step1ModelMaterial() {
             </div>
           )}
         </div>
+
+        <MaterialEditorCard />
       </Card>
     </div>
   );

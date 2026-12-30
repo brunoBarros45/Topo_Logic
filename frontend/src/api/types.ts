@@ -124,6 +124,30 @@ export interface HealthResponse {
   supported_elements?: ElementType[];
 }
 
+export type MaterialProvenance = "catalog" | "measured" | "estimated";
+export type LayerOrientation = "X" | "Y" | "Z";
+
+export interface FdmOrthotropySchema {
+  enabled: boolean;
+  layer_axis: LayerOrientation;
+  e_interlayer_ratio: number;
+  g_interlayer_ratio: number;
+  yield_interlayer_ratio: number;
+}
+
+export interface CustomMaterialEntry {
+  id: string;
+  name: string;
+  youngs_modulus: number;
+  poissons_ratio: number;
+  yield_strength: number;
+  density: number;
+  provenance: MaterialProvenance;
+  cost_per_kg?: number | null;
+  fatigue_endurance_limit?: number | null;
+  fatigue_basquin_slope?: number | null;
+}
+
 export interface MaterialPreset {
   id: string;
   name: string;
@@ -135,6 +159,10 @@ export interface MaterialPreset {
   unit_system: UnitSystem;
   stress_unit: string;
   density_unit: string;
+  provenance?: MaterialProvenance;
+  cost_per_kg?: number | null;
+  fatigue_endurance_limit?: number | null;
+  fatigue_basquin_slope?: number | null;
 }
 
 export interface ProjectResponse {
@@ -309,6 +337,7 @@ export type MaterialInputSchema =
       relative_density?: number;
       shell_fraction?: number;
       infill_pattern?: InfillPattern;
+      orthotropy?: FdmOrthotropySchema | null;
     }
   | {
       name: string;
@@ -319,6 +348,11 @@ export type MaterialInputSchema =
       relative_density?: number;
       shell_fraction?: number;
       infill_pattern?: InfillPattern;
+      provenance?: MaterialProvenance;
+      cost_per_kg?: number | null;
+      fatigue_endurance_limit?: number | null;
+      fatigue_basquin_slope?: number | null;
+      orthotropy?: FdmOrthotropySchema | null;
     };
 
 export interface FemStudyCreateRequest {

@@ -95,7 +95,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - 3D **Mesh Quality Map** (`Scaled Jacobian`, aspect ratio, element size) and quality histogram prior to solving.
 - 1-click **Mesh Convergence Study** (Coarse → Medium → Fine) plotting energy/displacement/stress relative error and flagging mesh-dependent stress singularities.
 
-### Phase 4.6.3 — Custom Material Editor, Expanded Library & FDM Orthotropy
+### Phase 4.6.3 — Custom Material Editor, Expanded Library & FDM Orthotropy ✅ Done
 - Full UI editor to create, edit, validate, and export/import custom materials with data provenance (*Measured*, *Catalog*, *Estimated*), cost (`$/kg`), and fatigue constants.
 - Expanded library (`ABS`, `ASA`, `Nylon PA12`, `PETG-CF`, `Tough Resin`, `Stainless 304`, `Aluminum 7075-T6`).
 - Transversely isotropic **FDM Orthotropic Material** model (layer orientation `X`/`Y`/`Z`, in-plane vs. inter-layer $E_\parallel / E_\perp$ and $\sigma_{z,\text{layer}}$) + optional per-region material assignment.
