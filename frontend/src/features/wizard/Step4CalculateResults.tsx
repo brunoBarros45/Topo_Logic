@@ -18,12 +18,14 @@ import {
   useHealthQuery,
   useJobsQuery,
   useMaterialsQuery,
+  useMeshConvergenceMutation,
   useMeshesQuery,
   usePromoteTopOptMutation,
   useSubmitFemMutation,
   useSubmitTopOptMutation,
   useTopOptSummaryQuery,
 } from "@/api/queries";
+import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
 import type { ElementType } from "@/api/types";
 import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
@@ -72,6 +74,7 @@ export function Step4CalculateResults() {
   const materialsQuery = useMaterialsQuery(s.unitSystem);
   const meshMutation = useGenerateMeshMutation(activeProjectId);
   const preflightMutation = useFemPreflightMutation(activeProjectId);
+  const convergenceMutation = useMeshConvergenceMutation(activeProjectId);
   const femMutation = useSubmitFemMutation(activeProjectId);
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
   const promoteMutation = usePromoteTopOptMutation(activeProjectId);
@@ -179,6 +182,32 @@ export function Step4CalculateResults() {
     await preflightMutation.mutateAsync(
       buildPayloadBase(activeMesh.id, activeMesh.element_type),
     );
+  };
+
+  const handleRunConvergence = async () => {
+    if (!canSubmit || !activeMesh) return;
+    await convergenceMutation.mutateAsync({
+      geometry_id: activeGeometryId!,
+      unit_system: s.unitSystem,
+      material: {
+        preset_id: s.materialPresetId,
+        relative_density: coreRelativeDensity,
+        shell_fraction: shellFraction,
+        infill_pattern: s.infillPattern,
+      },
+      regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
+      supports: s.supports,
+      load_cases: s.loadCases,
+      element_type: activeMesh.element_type,
+      solver_kind: s.solverKind,
+      h8_formulation: s.h8Formulation,
+      section_band: compileSectionBand(
+        s.bandSection,
+        activeGeometry?.diagnostics.bounds ?? null,
+      ),
+      soft_springs: s.softSprings,
+      qualities: ["coarse", "medium", "fine"],
+    });
   };
 
   const handleCalculateFem = async () => {
@@ -427,6 +456,37 @@ export function Step4CalculateResults() {
           </Button>
           <HelpTip topic={t("preflightBtn")} text={t("helpPreflight")} />
         </div>
+
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 text-xs"
+            disabled={!canSubmit || convergenceMutation.isPending || busy}
+            onClick={() => void handleRunConvergence()}
+            data-testid="mesh-convergence-btn"
+          >
+            <span>
+              {convergenceMutation.isPending
+                ? t("convergenceRunning")
+                : t("convergenceBtn")}
+            </span>
+          </Button>
+          <HelpTip topic={t("convergenceBtn")} text={t("helpConvergence")} />
+        </div>
+
+        {convergenceMutation.isError && (
+          <div
+            role="alert"
+            className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] text-red-400"
+          >
+            {convergenceMutation.error.message}
+          </div>
+        )}
+
+        {convergenceMutation.data && (
+          <MeshConvergencePanel report={convergenceMutation.data} />
+        )}
 
         {preflightMutation.data && (
           <div

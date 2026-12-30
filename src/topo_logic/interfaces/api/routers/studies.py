@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Response, status
 from topo_logic.application.use_cases import (
     IngestGeometryUseCase,
     JobService,
+    RunMeshConvergenceUseCase,
     RunStaticFemUseCase,
     RunTopOptUseCase,
 )
@@ -29,6 +30,7 @@ from topo_logic.infrastructure.topopt import extract_binary_densities
 from topo_logic.interfaces.api.dependencies import (
     get_ingest_geometry_use_case,
     get_job_service,
+    get_run_mesh_convergence_use_case,
     get_run_static_fem_use_case,
     get_run_topopt_use_case,
 )
@@ -37,6 +39,8 @@ from topo_logic.interfaces.api.schemas import (
     FemStudyCreateRequest,
     GeometryAssetResponse,
     JobResponse,
+    MeshConvergenceReportResponse,
+    MeshConvergenceRequest,
     PreFlightReportResponse,
     TopOptHistoryResponse,
     TopOptIterationPointResponse,
@@ -64,6 +68,27 @@ def run_fem_preflight(
         study=study,
     )
     return PreFlightReportResponse.from_domain(report)
+
+
+@router.post(
+    "/projects/{project_id}/studies/fem/convergence",
+    response_model=MeshConvergenceReportResponse,
+)
+def run_fem_convergence(
+    project_id: str,
+    body: MeshConvergenceRequest,
+    conv_uc: RunMeshConvergenceUseCase = Depends(get_run_mesh_convergence_use_case),  # noqa: B008
+) -> MeshConvergenceReportResponse:
+    """Run a Coarse -> Medium -> Fine mesh convergence study and flag singularities."""
+    study = body.to_domain()
+    report = conv_uc.execute(
+        project_id=project_id,
+        study=study,
+        element_type=body.element_type,
+        qualities=tuple(body.qualities),
+        refinement_zones=tuple(z.to_domain() for z in body.refinement_zones),
+    )
+    return MeshConvergenceReportResponse.from_domain(report)
 
 
 @router.post(

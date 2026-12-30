@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from topo_logic.domain.exceptions import DomainValidationError
+from topo_logic.domain.geometry import ElementType, MeshQuality
 from topo_logic.domain.materials import IsotropicMaterial
 from topo_logic.domain.units import UnitSystem
 
@@ -42,6 +43,43 @@ class LoadCaseFemSummary:
     von_mises_stats: FieldStats
     min_safety_factor: float
     equilibrium: EquilibriumCheck
+
+
+@dataclass(frozen=True)
+class ConvergenceLevelResult:
+    """Single refinement level outcome in a mesh convergence study."""
+
+    quality: MeshQuality
+    mesh_id: str
+    element_type: ElementType
+    target_element_size: float
+    node_count: int
+    element_count: int
+    dof_count: int
+    max_displacement: float
+    max_von_mises: float
+    strain_energy: float
+    disp_rel_change_percent: float | None = None
+    stress_rel_change_percent: float | None = None
+    energy_rel_change_percent: float | None = None
+    solve_time_ms: float = 0.0
+
+
+@dataclass(frozen=True)
+class MeshConvergenceReport:
+    """Multi-level mesh convergence report flagging stress singularities."""
+
+    geometry_id: str
+    element_type: ElementType
+    load_case_id: str
+    displacement_unit: str
+    stress_unit: str
+    levels: tuple[ConvergenceLevelResult, ...]
+    displacement_converged: bool
+    energy_converged: bool
+    stress_converged: bool
+    singularity_suspected: bool
+    summary_message: str
 
 
 class DiagnosticSeverity(StrEnum):

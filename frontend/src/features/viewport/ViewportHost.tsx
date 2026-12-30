@@ -8,9 +8,11 @@ import {
   useJobsQuery,
   useLoadFemVtpResource,
   useLoadGlbResource,
+  useLoadMeshQualityVtpResource,
   useLoadTopOptVtiResource,
   useTopOptSummaryQuery,
 } from "@/api/queries";
+import type { MeshQualityMetricKey } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
@@ -45,9 +47,13 @@ export function ViewportHost() {
     activeJobId,
     uiMode,
     showMeshOverlay,
+    meshQualityMapActive,
+    meshQualityMetric,
     viewportMode,
     cameraSyncEnabled,
     setActiveJobId,
+    setMeshQualityMapActive,
+    setMeshQualityMetric,
     setViewportMode,
     setCameraSyncEnabled,
   } = useWorkspaceStore();
@@ -112,6 +118,15 @@ export function ViewportHost() {
 
   useLoadFemVtpResource(activeJobId, pp.activeLoadCaseId, isFemCompleted);
   useLoadTopOptVtiResource(activeJobId, isTopOptCompleted);
+  useLoadMeshQualityVtpResource(activeMeshId, meshQualityMapActive);
+
+  const qualityVtpKey =
+    meshQualityMapActive && activeMeshId ? `mesh-quality-vtp:${activeMeshId}` : null;
+  const qualityRes = qualityVtpKey ? sceneRegistry.get(qualityVtpKey) : undefined;
+  const qualityRange: [number, number] =
+    qualityRes?.kind === "vtk-fem"
+      ? qualityRes.fieldRanges[meshQualityMetric] ?? [0, 1]
+      : [0, 1];
 
   const resultsKey =
     isFemCompleted && activeJobId && pp.activeLoadCaseId
@@ -348,60 +363,113 @@ export function ViewportHost() {
           </div>
         )}
 
-        {viewportMode === "setup" && (
-          <R3fSetupViewport
-            viewerId="r3f-main"
-            resourceKey={setupKey}
-            meshOverlayKey={meshGlbKey}
-            axisConvention={axisConvention}
-            statusLabel={
-              activeGeometry
-                ? `${activeGeometry.filename} (${axisConvention})`
-                : null
-            }
-          />
-        )}
-
-        {viewportMode === "results" && (
+        {meshQualityMapActive && activeMeshId ? (
           <>
-            {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
+            <div
+              data-testid="mesh-quality-map-overlay"
+              className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/45 bg-[var(--bg-panel)]/95 px-2.5 py-1.5 text-[11px] shadow-xl backdrop-blur"
+            >
+              <span className="font-semibold text-sky-300">{t("meshQualityTitle")}</span>
+              <div className="w-36">
+                <NativeSelect
+                  value={meshQualityMetric}
+                  onChange={(e) =>
+                    setMeshQualityMetric(e.target.value as MeshQualityMetricKey)
+                  }
+                  aria-label={t("meshQualityTitle")}
+                >
+                  <option value="scaled_jacobian">{t("metricScaledJacobian")}</option>
+                  <option value="aspect_ratio">{t("metricAspectRatio")}</option>
+                  <option value="element_size">{t("metricElementSize")}</option>
+                </NativeSelect>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[10px]"
+                onClick={() => setMeshQualityMapActive(false)}
+                data-testid="mesh-quality-map-close-btn"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                <span>{t("meshQualityMapClose")}</span>
+              </Button>
+            </div>
+            <VtkResultsViewport
+              viewerId="vtk-mesh-quality"
+              resourceKey={qualityVtpKey}
+              axisConvention={axisConvention}
+              overrideScalarField={meshQualityMetric}
+              unitLabel={meshQualityMetric === "element_size" ? lengthUnit : ""}
+              statusLabel={`${t("meshQualityTitle")} · ${
+                meshQualityMetric === "scaled_jacobian"
+                  ? t("metricScaledJacobian")
+                  : meshQualityMetric === "aspect_ratio"
+                    ? t("metricAspectRatio")
+                    : t("metricElementSize")
+              }`}
+            />
+            <ColorbarLegend
+              minVal={qualityRange[0]}
+              maxVal={qualityRange[1]}
+              unit={meshQualityMetric === "element_size" ? lengthUnit : ""}
+            />
+          </>
+        ) : (
+          <>
+            {viewportMode === "setup" && (
               <R3fSetupViewport
-                viewerId="r3f-reconstructed"
-                resourceKey={reconstructedGlbKey}
+                viewerId="r3f-main"
+                resourceKey={setupKey}
+                meshOverlayKey={meshGlbKey}
                 axisConvention={axisConvention}
-                statusLabel="Pieza Optimizada Reconstruida (.glb)"
-                readOnly
-              />
-            ) : (
-              <VtkResultsViewport
-                viewerId="vtk-main"
-                resourceKey={resultsKey}
-                axisConvention={axisConvention}
-                unitLabel={unitLabel}
                 statusLabel={
-                  isFemCompleted
-                    ? uiMode === "simple"
-                      ? `${
-                          pp.scalarField === "von_mises"
-                            ? t("fieldVonMises")
-                            : pp.scalarField === "displacement_magnitude"
-                              ? t("fieldDispMag")
-                              : t("fieldSafetyFactor")
-                        } · Rotá con el mouse`
-                      : `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
-                    : isTopOptCompleted
-                      ? `VTK.js ImageMarchingCubes · ρ ≥ ${pp.densityThreshold.toFixed(2)}`
-                      : "Calculá un estudio para ver los resultados en 3D"
+                  activeGeometry
+                    ? `${activeGeometry.filename} (${axisConvention})`
+                    : null
                 }
               />
             )}
-            {isFemCompleted && (
-              <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
-            )}
-          </>
-        )}
 
-        {viewportMode === "split" && (
+            {viewportMode === "results" && (
+              <>
+                {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
+                  <R3fSetupViewport
+                    viewerId="r3f-reconstructed"
+                    resourceKey={reconstructedGlbKey}
+                    axisConvention={axisConvention}
+                    statusLabel="Pieza Optimizada Reconstruida (.glb)"
+                    readOnly
+                  />
+                ) : (
+                  <VtkResultsViewport
+                    viewerId="vtk-main"
+                    resourceKey={resultsKey}
+                    axisConvention={axisConvention}
+                    unitLabel={unitLabel}
+                    statusLabel={
+                      isFemCompleted
+                        ? uiMode === "simple"
+                          ? `${
+                              pp.scalarField === "von_mises"
+                                ? t("fieldVonMises")
+                                : pp.scalarField === "displacement_magnitude"
+                                  ? t("fieldDispMag")
+                                  : t("fieldSafetyFactor")
+                            } · Rotá con el mouse`
+                          : `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
+                        : isTopOptCompleted
+                          ? `VTK.js ImageMarchingCubes · ρ ≥ ${pp.densityThreshold.toFixed(2)}`
+                          : "Calculá un estudio para ver los resultados en 3D"
+                    }
+                  />
+                )}
+                {isFemCompleted && (
+                  <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
+                )}
+              </>
+            )}
+
+            {viewportMode === "split" && (
           <div className="grid h-full w-full grid-cols-2 divide-x divide-[var(--border-subtle)]">
             <R3fSetupViewport
               viewerId="r3f-split-left"
@@ -433,6 +501,8 @@ export function ViewportHost() {
               )}
             </div>
           </div>
+        )}
+          </>
         )}
 
         {/* Contextual Post-Processing Floating Inspector (Advanced Mode) */}

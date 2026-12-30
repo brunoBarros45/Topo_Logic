@@ -5,6 +5,100 @@ export type ElementType = "H8" | "HEX20" | "C3D4" | "C3D10";
 export type H8Formulation = "standard" | "b_bar";
 export type DiagnosticSeverity = "ok" | "warning" | "blocking";
 export type MeshQuality = "coarse" | "medium" | "fine" | "ultra";
+export type RefinementZoneKind = "sphere" | "face_region" | "curvature_features";
+export type MeshQualityMetricKey = "scaled_jacobian" | "aspect_ratio" | "element_size";
+
+export interface LocalRefinementZonePayload {
+  id: string;
+  kind: RefinementZoneKind;
+  target_size: number;
+  center?: [number, number, number] | null;
+  radius?: number | null;
+  transition_distance?: number | null;
+  sample_points?: [number, number, number][];
+}
+
+export interface MeshEstimateResponse {
+  geometry_id: string;
+  element_type: ElementType;
+  quality: MeshQuality;
+  estimated_element_size: number;
+  estimated_element_count: number;
+  length_unit: string;
+}
+
+export interface QualityHistogramBin {
+  bin_start: number;
+  bin_end: number;
+  count: number;
+}
+
+export interface MeshQualityMetricSummary {
+  min_value: number;
+  max_value: number;
+  mean_value: number;
+  p05_value: number;
+  p95_value: number;
+  histogram: QualityHistogramBin[];
+}
+
+export interface MeshQualityReportResponse {
+  mesh_id: string;
+  element_type: ElementType;
+  element_count: number;
+  poor_element_count: number;
+  poor_element_percent: number;
+  scaled_jacobian: MeshQualityMetricSummary;
+  aspect_ratio: MeshQualityMetricSummary;
+  element_size: MeshQualityMetricSummary;
+}
+
+export interface MeshConvergenceRequest {
+  geometry_id: string;
+  unit_system: UnitSystem;
+  material: MaterialInputSchema;
+  regions: BoundaryRegionSchema[];
+  supports: SupportBCSchema[];
+  load_cases: LoadCaseSchema[];
+  element_type: ElementType;
+  solver_kind: SolverKind;
+  section_band?: SectionBandSchema | null;
+  soft_springs?: boolean;
+  h8_formulation?: H8Formulation;
+  qualities?: MeshQuality[];
+  refinement_zones?: LocalRefinementZonePayload[];
+}
+
+export interface ConvergenceLevelResponse {
+  quality: MeshQuality;
+  mesh_id: string;
+  element_type: ElementType;
+  target_element_size: number;
+  node_count: number;
+  element_count: number;
+  dof_count: number;
+  max_displacement: number;
+  max_von_mises: number;
+  strain_energy: number;
+  disp_rel_change_percent: number | null;
+  stress_rel_change_percent: number | null;
+  energy_rel_change_percent: number | null;
+  solve_time_ms: number;
+}
+
+export interface MeshConvergenceReportResponse {
+  geometry_id: string;
+  element_type: ElementType;
+  load_case_id: string;
+  displacement_unit: string;
+  stress_unit: string;
+  levels: ConvergenceLevelResponse[];
+  displacement_converged: boolean;
+  energy_converged: boolean;
+  stress_converged: boolean;
+  singularity_suspected: boolean;
+  summary_message: string;
+}
 export type SolverKind = "auto" | "direct" | "pcg_amg";
 export type FilterKind = "cone_density" | "heaviside_projection";
 export type OptimizerKind = "oc" | "mma";

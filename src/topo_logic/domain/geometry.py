@@ -38,6 +38,102 @@ class MeshQuality(StrEnum):
     ULTRA = "ultra"
 
 
+class RefinementZoneKind(StrEnum):
+    """Local volumetric mesh refinement field types."""
+
+    SPHERE = "sphere"
+    FACE_REGION = "face_region"
+    CURVATURE_FEATURES = "curvature_features"
+
+
+@dataclass(frozen=True)
+class LocalRefinementZone:
+    """Localized element-size target applied during conformal meshing (e.g. Gmsh)."""
+
+    id: str
+    kind: RefinementZoneKind
+    target_size: float
+    center: tuple[float, float, float] | None = None
+    radius: float | None = None
+    transition_distance: float | None = None
+    sample_points: tuple[tuple[float, float, float], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.id.strip():
+            raise DomainValidationError("LocalRefinementZone id must be non-empty.")
+        if not math.isfinite(self.target_size) or self.target_size <= 0.0:
+            raise DomainValidationError(
+                "LocalRefinementZone target_size must be a finite positive number.",
+                details={"id": self.id, "target_size": self.target_size},
+            )
+        if self.transition_distance is not None and (
+            not math.isfinite(self.transition_distance) or self.transition_distance <= 0.0
+        ):
+            raise DomainValidationError(
+                "LocalRefinementZone transition_distance must be finite and positive.",
+                details={"id": self.id, "transition_distance": self.transition_distance},
+            )
+        if self.kind is RefinementZoneKind.SPHERE:
+            if self.center is None or not all(math.isfinite(v) for v in self.center):
+                raise DomainValidationError(
+                    "Sphere refinement zone requires a finite 3D center coordinate."
+                )
+            if self.radius is None or not math.isfinite(self.radius) or self.radius <= 0.0:
+                raise DomainValidationError(
+                    "Sphere refinement zone requires a finite positive radius."
+                )
+        elif self.kind is RefinementZoneKind.FACE_REGION:
+            has_center = self.center is not None and all(math.isfinite(v) for v in self.center)
+            has_pts = len(self.sample_points) > 0 and all(
+                math.isfinite(v) for pt in self.sample_points for v in pt
+            )
+            if not (has_center or has_pts):
+                raise DomainValidationError(
+                    "Face-region refinement zone requires a finite center or sample_points."
+                )
+            if self.radius is not None and (
+                not math.isfinite(self.radius) or self.radius <= 0.0
+            ):
+                raise DomainValidationError(
+                    "Face-region refinement zone radius must be finite and positive when set."
+                )
+
+
+@dataclass(frozen=True)
+class QualityHistogramBin:
+    """Single histogram bucket for a mesh quality metric."""
+
+    bin_start: float
+    bin_end: float
+    count: int
+
+
+@dataclass(frozen=True)
+class MeshQualityMetricSummary:
+    """Summary percentiles and histogram distribution for one mesh quality metric."""
+
+    min_value: float
+    max_value: float
+    mean_value: float
+    p05_value: float
+    p95_value: float
+    histogram: tuple[QualityHistogramBin, ...]
+
+
+@dataclass(frozen=True)
+class MeshQualityReport:
+    """Comprehensive pre-solve quality audit across all volumetric elements."""
+
+    mesh_id: str
+    element_type: ElementType
+    element_count: int
+    poor_element_count: int
+    poor_element_percent: float
+    scaled_jacobian: MeshQualityMetricSummary
+    aspect_ratio: MeshQualityMetricSummary
+    element_size: MeshQualityMetricSummary
+
+
 @dataclass(frozen=True)
 class BoundingBox3D:
     """Axis-aligned 3D bounding box."""
