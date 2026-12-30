@@ -134,7 +134,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
   - **Mold draw / CNC tool-access direction** (monotonicity along tool axis).
 - Passive solid/void zones in Simple Mode, explicit separation of **P-norm global constraint vs. true local Von Mises peak**, and **Mandatory FEM Re-Validation** gate before marking an optimized part as *Verified*.
 
-### Phase 4.6.9 — Sensitivity Analysis, Parametric Sweeps & Multi-Objective Optimization (Pareto)
+### Phase 4.6.9 — Sensitivity Analysis, Parametric Sweeps & Multi-Objective Optimization (Pareto) ✅ Done
 - **Parametric & Sensitivity Engine**: automated batch sweeps over infill %, FDM walls, load magnitude/angle, material properties, or band/geometry parameters, producing **Tornado sensitivity charts** and run tables.
 - **Multi-Objective Pareto Explorer**: simultaneous trade-off discovery across **Mass (`g`)**, **Compliance / Stiffness**, **Max Displacement**, **Max Stress**, and **Estimated Cost (`$`)**, presenting an interactive **Pareto frontier** of non-dominated alternatives.
 

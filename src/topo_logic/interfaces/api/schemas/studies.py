@@ -54,6 +54,8 @@ from topo_logic.domain.results import (
     MeshConvergenceReport,
     ModalResultSummary,
     ModeShapeSummary,
+    ParametricSampleResult,
+    ParametricSweepReport,
     PreFlightCheckItem,
     PreFlightReport,
     ReactionSetSummary,
@@ -64,6 +66,7 @@ from topo_logic.domain.results import (
     TopOptIterationEvent,
     TopOptResultSummary,
     TopOptRevalidationSummary,
+    TornadoSensitivityItem,
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
@@ -1323,4 +1326,110 @@ class FatigueResultSummaryResponse(BaseModel):
             assumptions=list(r.assumptions),
             block_damages=[FatigueBlockDamageResponse.from_domain(b) for b in r.block_damages],
             fields_artifact_key=r.fields_artifact_key,
+        )
+
+
+class ParametricSweepRequest(BaseModel):
+    geometry_id: str = Field(min_length=1)
+    mesh_id: str = Field(min_length=1)
+    unit_system: UnitSystem = UnitSystem.MM_N_MPA
+    material: MaterialInputSchema
+    regions: list[BoundaryRegionSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
+    load_cases: list[LoadCaseSchema] = Field(min_length=1)
+    element_type: ElementType = ElementType.H8
+    solver_kind: SolverKind = SolverKind.AUTO
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
+    infill_values: list[float] = Field(default_factory=lambda: [0.3, 0.6, 1.0])
+    load_scales: list[float] = Field(default_factory=lambda: [0.8, 1.0, 1.25])
+    load_angles_deg: list[float] = Field(default_factory=lambda: [0.0])
+    material_names: list[str] = Field(default_factory=list)
+    output_metric: Literal[
+        "max_von_mises", "max_displacement", "compliance", "mass_g"
+    ] = "max_von_mises"
+
+    def to_fem_domain(self) -> FemStudyConfig:
+        return FemStudyConfig(
+            geometry_id=self.geometry_id,
+            material=self.material.to_domain(self.unit_system),
+            regions=tuple(r.to_domain() for r in self.regions),
+            supports=tuple(s.to_domain() for s in self.supports),
+            load_cases=tuple(lc.to_domain() for lc in self.load_cases),
+            element_type=self.element_type,
+            solver_kind=self.solver_kind,
+            h8_formulation=self.h8_formulation,
+        )
+
+
+class ParametricSampleResponse(BaseModel):
+    sample_id: str
+    label: str
+    parameters: dict[str, float | str]
+    mass_g: float
+    compliance: float
+    max_displacement: float
+    max_von_mises: float
+    min_safety_factor: float
+    estimated_cost_usd: float | None
+    is_pareto_optimal: bool
+
+    @classmethod
+    def from_domain(cls, s: ParametricSampleResult) -> ParametricSampleResponse:
+        return cls(
+            sample_id=s.sample_id,
+            label=s.label,
+            parameters=dict(s.parameters),
+            mass_g=s.mass_g,
+            compliance=s.compliance,
+            max_displacement=s.max_displacement,
+            max_von_mises=s.max_von_mises,
+            min_safety_factor=s.min_safety_factor,
+            estimated_cost_usd=s.estimated_cost_usd,
+            is_pareto_optimal=s.is_pareto_optimal,
+        )
+
+
+class TornadoSensitivityResponse(BaseModel):
+    parameter: str
+    low_label: str
+    high_label: str
+    baseline_output: float
+    low_output: float
+    high_output: float
+    swing_abs: float
+    swing_pct: float
+
+    @classmethod
+    def from_domain(cls, item: TornadoSensitivityItem) -> TornadoSensitivityResponse:
+        return cls(
+            parameter=item.parameter,
+            low_label=item.low_label,
+            high_label=item.high_label,
+            baseline_output=item.baseline_output,
+            low_output=item.low_output,
+            high_output=item.high_output,
+            swing_abs=item.swing_abs,
+            swing_pct=item.swing_pct,
+        )
+
+
+class ParametricSweepReportResponse(BaseModel):
+    output_metric: str
+    displacement_unit: str
+    stress_unit: str
+    samples: list[ParametricSampleResponse]
+    tornado_items: list[TornadoSensitivityResponse]
+    pareto_front_ids: list[str]
+    solve_time_ms: float
+
+    @classmethod
+    def from_domain(cls, r: ParametricSweepReport) -> ParametricSweepReportResponse:
+        return cls(
+            output_metric=r.output_metric,
+            displacement_unit=r.displacement_unit,
+            stress_unit=r.stress_unit,
+            samples=[ParametricSampleResponse.from_domain(s) for s in r.samples],
+            tornado_items=[TornadoSensitivityResponse.from_domain(t) for t in r.tornado_items],
+            pareto_front_ids=list(r.pareto_front_ids),
+            solve_time_ms=r.solve_time_ms,
         )

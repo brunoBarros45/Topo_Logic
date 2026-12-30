@@ -12,7 +12,7 @@
 
 > *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
-> **Current Status:** **Active Alpha (`v0.6.10-alpha`)** — **Phase 4.6.8 Complete** (TopOpt Manufacturing Constraints: mirror symmetry planes X/Y/Z, min member thickness, 45° 3D-print overhang filter, CNC/mold draw monotonicity, separate P-norm vs. true peak Von Mises reporting, and Mandatory FEM Re-Validation Gate), **Phases 4.6.1–4.6.7 Complete**. **Phase 4.6.9** (Parametric Sweeps, Tornado Sensitivity & Pareto Explorer) is next.
+> **Current Status:** **Active Alpha (`v0.6.11-alpha`)** — **Phase 4.6.9 Complete** (Parametric Sweeps over infill/load/angle/materials, One-At-a-Time Tornado Sensitivity Charts, and Multi-Objective Pareto Frontier Explorer across mass, compliance, displacement, stress & cost), **Phases 4.6.1–4.6.8 Complete**. **Phase 4.6.10** (Formal V&V Suite, Guided Templates & Batch CLI/API) is next.
 
 ---
 

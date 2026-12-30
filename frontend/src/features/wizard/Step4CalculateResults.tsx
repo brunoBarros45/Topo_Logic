@@ -28,6 +28,7 @@ import {
   useTopOptSummaryQuery,
 } from "@/api/queries";
 import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
+import { ParametricParetoPanel } from "@/features/analytics/ParametricParetoPanel";
 import { FatigueAnalysisCard } from "@/features/results/FatigueAnalysisCard";
 import { ModalBucklingCard } from "@/features/results/ModalBucklingCard";
 import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
@@ -1006,6 +1007,12 @@ export function Step4CalculateResults() {
           )}
 
           <ModalBucklingCard
+            buildRequest={() =>
+              activeMesh ? buildPayloadBase(activeMesh.id, activeMesh.element_type) : null
+            }
+          />
+
+          <ParametricParetoPanel
             buildRequest={() =>
               activeMesh ? buildPayloadBase(activeMesh.id, activeMesh.element_type) : null
             }

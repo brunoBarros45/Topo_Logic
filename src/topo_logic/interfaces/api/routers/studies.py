@@ -34,6 +34,7 @@ from topo_logic.infrastructure.fem import (
     extract_binary_field,
     extract_fatigue_field_binary,
     extract_mode_shape_binary,
+    run_parametric_sweep,
     solve_linear_buckling,
     solve_modal_analysis,
 )
@@ -69,6 +70,8 @@ from topo_logic.interfaces.api.schemas import (
     MeshConvergenceRequest,
     ModalResultSummaryResponse,
     ModalStudyRequest,
+    ParametricSweepReportResponse,
+    ParametricSweepRequest,
     PathPlotPointResponse,
     PathPlotRequest,
     PathPlotResponse,
@@ -697,6 +700,34 @@ def run_fatigue_analysis(
         raise ResourceNotFoundError(str(exc)) from exc
     container.storage.save_bytes(artifact_key, npz_bytes)
     return FatigueResultSummaryResponse.from_domain(fatigue_summary)
+
+
+@router.post(
+    "/projects/{project_id}/studies/parametric-sweep",
+    response_model=ParametricSweepReportResponse,
+)
+def run_parametric_sweep_study(
+    project_id: str,
+    body: ParametricSweepRequest,
+    mesh_uc: GenerateMeshUseCase = Depends(get_generate_mesh_use_case),  # noqa: B008
+) -> ParametricSweepReportResponse:
+    """Run parametric sweep, Tornado OAT sensitivities, and Pareto frontier extraction."""
+    mesh_summary, mesh_bytes = mesh_uc.read_mesh_bytes(body.mesh_id)
+    if mesh_summary.project_id != project_id:
+        raise ResourceNotFoundError(
+            f"Mesh '{body.mesh_id}' does not belong to project '{project_id}'."
+        )
+    mesh = deserialize_volume_mesh(mesh_bytes)
+    report = run_parametric_sweep(
+        mesh=mesh,
+        base_study=body.to_fem_domain(),
+        infill_values=body.infill_values,
+        load_scales=body.load_scales,
+        load_angles_deg=body.load_angles_deg,
+        material_names=body.material_names,
+        output_metric=body.output_metric,
+    )
+    return ParametricSweepReportResponse.from_domain(report)
 
 
 @router.get("/fatigue/{artifact_key:path}/field/{field_name}")

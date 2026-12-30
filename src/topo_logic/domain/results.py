@@ -432,3 +432,46 @@ class FatigueResultSummary:
     assumptions: tuple[str, ...]
     block_damages: tuple[FatigueBlockDamageSummary, ...]
     fields_artifact_key: str
+
+
+@dataclass(frozen=True)
+class ParametricSampleResult:
+    """Single evaluated design point in a parametric sweep / Pareto study."""
+
+    sample_id: str
+    label: str
+    parameters: tuple[tuple[str, float | str], ...]
+    mass_g: float
+    compliance: float
+    max_displacement: float
+    max_von_mises: float
+    min_safety_factor: float
+    estimated_cost_usd: float | None
+    is_pareto_optimal: bool = False
+
+
+@dataclass(frozen=True)
+class TornadoSensitivityItem:
+    """One-at-a-time sensitivity swing for a Tornado diagram."""
+
+    parameter: str
+    low_label: str
+    high_label: str
+    baseline_output: float
+    low_output: float
+    high_output: float
+    swing_abs: float
+    swing_pct: float
+
+
+@dataclass(frozen=True)
+class ParametricSweepReport:
+    """Complete parametric sweep, Tornado sensitivity ranking, and Pareto front."""
+
+    output_metric: str
+    displacement_unit: str
+    stress_unit: str
+    samples: tuple[ParametricSampleResult, ...]
+    tornado_items: tuple[TornadoSensitivityItem, ...]
+    pareto_front_ids: tuple[str, ...]
+    solve_time_ms: float
