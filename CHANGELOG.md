@@ -4,6 +4,16 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2-alpha] - 2026-11-30 — Structural Reactions & Equilibrium Validation Added to Phase 4.6 Plan
+
+### Added
+- **Phase 4.6 Roadmap Expansion (`ROADMAP.md` & `README.md`)**: Incorporated the 6-module **Structural Reaction Force & Moment Recovery (`Rx..Mz`, global/local frames, prescribed displacements), Reaction Results Table (3D locate & CSV export), Static Equilibrium Validation (`Passed` / `Warning` / `Failed` tolerances & diagnostics), 3D Reaction Force/Moment Glyphs, Multi-Support Sets & Load Combinations, and 5 Automated Reaction Benchmarks** (Cantilever, Simply Supported Beam, Axially Loaded Bar, Symmetric Plate, Multiple Loadcases) into Phases `4.6.4`, `4.6.5`, and `4.6.10`.
+
+## [0.6.1-alpha] - 2026-11-29 — Phase 4.6 (10 Sub-Phases) Roadmap & README Update
+
+### Added
+- **Phase 4.6 Roadmap (`ROADMAP.md` & `README.md`)**: Integrated the audited 10-sub-phase **Phase 4.6** plan (`4.6.1` Numerical Reliability/`H8` B-bar/`HEX20` through `4.6.10` Formal V&V Benchmarks, Templates & Batch CLI/API; zero AI assistants; clean ephemeral startup preserved with explicit `.topologic.zip` support) inside the 5-phase project roadmap.
+
 ## [0.6.0-alpha] - 2026-11-29 — FDM Infill Physics, 3D Ruler, Real 1× Animation, Full Face Coverage & Official Logo
 
 ### Added
