@@ -171,12 +171,31 @@ export function JobsResultsPanel() {
 
       {topoptQuery.data && (
         <Card className="space-y-1.5 text-[11px] font-mono-tech">
-          <CardTitle>TopOpt Summary</CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle>TopOpt Summary</CardTitle>
+            <Badge
+              variant={
+                topoptQuery.data.revalidation_status === "verified"
+                  ? "success"
+                  : topoptQuery.data.revalidation_status === "failed"
+                    ? "destructive"
+                    : "warning"
+              }
+            >
+              {topoptQuery.data.revalidation_status ?? "pending"}
+            </Badge>
+          </div>
           <div>Iterations: {topoptQuery.data.iterations_completed}</div>
           <div>Final Compliance: {topoptQuery.data.final_compliance.toFixed(3)}</div>
           <div>
             Final Volume: {(topoptQuery.data.final_volume_fraction * 100).toFixed(1)}%
           </div>
+          {topoptQuery.data.pnorm_stress_value != null && (
+            <div>P-norm stress: {topoptQuery.data.pnorm_stress_value.toFixed(2)}</div>
+          )}
+          {topoptQuery.data.true_peak_von_mises != null && (
+            <div>True peak vM: {topoptQuery.data.true_peak_von_mises.toFixed(2)}</div>
+          )}
           {topoptQuery.data.weight_savings && (
             <div className="text-emerald-400">
               Saved: {topoptQuery.data.weight_savings.mass_saved_g.toFixed(2)} g (

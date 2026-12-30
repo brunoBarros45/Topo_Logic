@@ -395,6 +395,18 @@ export interface FemStudyCreateRequest {
   load_combinations?: LoadCombinationSchema[];
 }
 
+export interface ManufacturingConstraintsPayload {
+  symmetry_planes?: ("X" | "Y" | "Z")[];
+  min_member_thickness_ratio?: number | null;
+  overhang_enabled?: boolean;
+  build_axis?: "X" | "Y" | "Z";
+  build_direction_sign?: -1 | 1;
+  max_overhang_angle_deg?: number;
+  draw_direction_enabled?: boolean;
+  draw_axis?: "X" | "Y" | "Z";
+  draw_direction_sign?: -1 | 1;
+}
+
 export interface TopOptStudyCreateRequest {
   geometry_id: string;
   mesh_id: string;
@@ -411,6 +423,7 @@ export interface TopOptStudyCreateRequest {
   penalty: number;
   e_min_ratio: number;
   filter_kind: FilterKind;
+  manufacturing_constraints?: ManufacturingConstraintsPayload;
   filter_radius_ratio: number;
   optimizer_kind: OptimizerKind;
   move_limit: number;
@@ -592,6 +605,17 @@ export interface WeightSavingsResponse {
   mass_reduction_percent: number;
 }
 
+export type RevalidationStatus = "pending" | "verified" | "failed";
+
+export interface TopOptRevalidationResponse {
+  status: RevalidationStatus;
+  max_von_mises: number;
+  max_displacement: number;
+  min_safety_factor: number;
+  equilibrium_status: string;
+  message: string;
+}
+
 export interface TopOptResultSummaryResponse {
   job_id: string;
   mesh_id: string | null;
@@ -600,6 +624,10 @@ export interface TopOptResultSummaryResponse {
   final_compliance: number;
   final_volume_fraction: number;
   weight_savings: WeightSavingsResponse | null;
+  pnorm_stress_value?: number | null;
+  true_peak_von_mises?: number | null;
+  revalidation_status?: RevalidationStatus;
+  revalidation?: TopOptRevalidationResponse | null;
 }
 
 export interface TopOptIterationPoint {

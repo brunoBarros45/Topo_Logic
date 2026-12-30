@@ -126,7 +126,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - High-cycle fatigue (**Basquin S-N** + endurance limit) supporting pulsating ($R=0$), reversed ($R=-1$), or arbitrary $R$-ratio cycles and multi-block spectra (**Palmgren-Miner damage rule**).
 - Mean-stress corrections (**Goodman**, **Gerber**, **Soderberg**), 3D **Fatigue Life ($\log_{10} N_f$)** and **Fatigue Safety Factor ($n_f$)** contour maps with documented surface-finish and FDM anisotropy assumptions.
 
-### Phase 4.6.8 — Manufacturing Constraints in TopOpt (3D Print & CNC) & Mandatory Re-Validation
+### Phase 4.6.8 — Manufacturing Constraints in TopOpt (3D Print & CNC) & Mandatory Re-Validation ✅ Done
 - **3D SIMP geometric & process constraints**:
   - **Symmetry planes** (1, 2, or 3 mirror planes).
   - **Minimum member thickness** via robust eroded/dilated projection.

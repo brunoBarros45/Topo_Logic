@@ -57,11 +57,13 @@ from topo_logic.domain.results import (
     PreFlightCheckItem,
     PreFlightReport,
     ReactionSetSummary,
+    RevalidationStatus,
     SolverTelemetry,
     StaticEquilibriumReport,
     SupportReactionSummary,
     TopOptIterationEvent,
     TopOptResultSummary,
+    TopOptRevalidationSummary,
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
@@ -72,6 +74,7 @@ from topo_logic.domain.study import (
     FemStudyConfig,
     FilterKind,
     H8Formulation,
+    ManufacturingConstraintsConfig,
     MeanStressCorrection,
     ModalStudyConfig,
     OptimizerKind,
@@ -780,6 +783,31 @@ class StressConstraintSchema(BaseModel):
         )
 
 
+class ManufacturingConstraintsRequest(BaseModel):
+    symmetry_planes: list[BandAxis] = Field(default_factory=list)
+    min_member_thickness_ratio: float | None = Field(default=None, ge=1.5)
+    overhang_enabled: bool = False
+    build_axis: BandAxis = BandAxis.Z
+    build_direction_sign: Literal[-1, 1] = 1
+    max_overhang_angle_deg: float = Field(default=45.0, ge=15.0, le=75.0)
+    draw_direction_enabled: bool = False
+    draw_axis: BandAxis = BandAxis.Z
+    draw_direction_sign: Literal[-1, 1] = 1
+
+    def to_domain(self) -> ManufacturingConstraintsConfig:
+        return ManufacturingConstraintsConfig(
+            symmetry_planes=tuple(self.symmetry_planes),
+            min_member_thickness_ratio=self.min_member_thickness_ratio,
+            overhang_enabled=self.overhang_enabled,
+            build_axis=self.build_axis,
+            build_direction_sign=self.build_direction_sign,
+            max_overhang_angle_deg=self.max_overhang_angle_deg,
+            draw_direction_enabled=self.draw_direction_enabled,
+            draw_axis=self.draw_axis,
+            draw_direction_sign=self.draw_direction_sign,
+        )
+
+
 class TopOptStudyCreateRequest(BaseModel):
     """Request payload to submit a 3D SIMP Topology Optimization job."""
 
@@ -808,6 +836,9 @@ class TopOptStudyCreateRequest(BaseModel):
     stress_constraint: StressConstraintSchema = Field(default_factory=StressConstraintSchema)
     design_zones: list[DesignZoneSchema] = Field(default_factory=list)
     preserve_boundary_regions: bool = False
+    manufacturing_constraints: ManufacturingConstraintsRequest = Field(
+        default_factory=ManufacturingConstraintsRequest
+    )
 
     def to_domain(self) -> TopOptStudyConfig:
         fem_config = FemStudyConfig(
@@ -836,6 +867,7 @@ class TopOptStudyCreateRequest(BaseModel):
             stress_constraint=self.stress_constraint.to_domain(),
             design_zones=tuple(z.to_domain() for z in self.design_zones),
             preserve_boundary_regions=self.preserve_boundary_regions,
+            manufacturing_constraints=self.manufacturing_constraints.to_domain(),
         )
 
 
@@ -861,6 +893,26 @@ class WeightSavingsResponse(BaseModel):
         )
 
 
+class TopOptRevalidationResponse(BaseModel):
+    status: RevalidationStatus
+    max_von_mises: float
+    max_displacement: float
+    min_safety_factor: float
+    equilibrium_status: str
+    message: str
+
+    @classmethod
+    def from_domain(cls, r: TopOptRevalidationSummary) -> TopOptRevalidationResponse:
+        return cls(
+            status=r.status,
+            max_von_mises=r.max_von_mises,
+            max_displacement=r.max_displacement,
+            min_safety_factor=r.min_safety_factor,
+            equilibrium_status=r.equilibrium_status,
+            message=r.message,
+        )
+
+
 class TopOptResultSummaryResponse(BaseModel):
     job_id: str
     mesh_id: str | None = None
@@ -869,6 +921,10 @@ class TopOptResultSummaryResponse(BaseModel):
     final_compliance: float
     final_volume_fraction: float
     weight_savings: WeightSavingsResponse | None = None
+    pnorm_stress_value: float | None = None
+    true_peak_von_mises: float | None = None
+    revalidation_status: RevalidationStatus = RevalidationStatus.PENDING
+    revalidation: TopOptRevalidationResponse | None = None
 
     @classmethod
     def from_domain(cls, summary: TopOptResultSummary) -> TopOptResultSummaryResponse:
@@ -882,6 +938,14 @@ class TopOptResultSummaryResponse(BaseModel):
             weight_savings=(
                 WeightSavingsResponse.from_domain(summary.weight_savings)
                 if summary.weight_savings is not None
+                else None
+            ),
+            pnorm_stress_value=summary.pnorm_stress_value,
+            true_peak_von_mises=summary.true_peak_von_mises,
+            revalidation_status=summary.revalidation_status,
+            revalidation=(
+                TopOptRevalidationResponse.from_domain(summary.revalidation)
+                if summary.revalidation is not None
                 else None
             ),
         )

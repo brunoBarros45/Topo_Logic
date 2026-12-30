@@ -4,6 +4,12 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.10-alpha] - 2026-12-30 — Phase 4.6.8: TopOpt Manufacturing Constraints & Mandatory Re-Validation
+
+### Added
+- **Manufacturing Constraints (`manufacturing.py`, `simp_engine.py`, `Step4CalculateResults.tsx`)**: Exact X/Y/Z mirror symmetry planes, minimum member thickness filter-radius scaling, Langelaar-style 45° 3D-print overhang support projection, and CNC/mold draw-direction monotonicity on structured `H8` voxel grids.
+- **P-Norm vs. True Peak & Re-Validation Gate (`run_topopt.py`, `routers/studies.py`)**: Separated `pnorm_stress_value` from `true_peak_von_mises` on `TopOptResultSummary`, added `POST /jobs/{id}/topopt-revalidate`, and enforced `pending` / `verified` / `failed` UI status badges.
+
 ## [0.6.9-alpha] - 2026-12-30 — Phase 4.6.7: High-Cycle Fatigue Analysis (S-N Life & Palmgren-Miner)
 
 ### Added

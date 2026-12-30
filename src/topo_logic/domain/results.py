@@ -316,6 +316,26 @@ class WeightSavingsMetrics:
         )
 
 
+class RevalidationStatus(StrEnum):
+    """Mandatory independent FEM re-validation status for optimized designs."""
+
+    PENDING = "pending"
+    VERIFIED = "verified"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class TopOptRevalidationSummary:
+    """Outcome of mandatory FEM re-validation on a reconstructed TopOpt design."""
+
+    status: RevalidationStatus
+    max_von_mises: float
+    max_displacement: float
+    min_safety_factor: float
+    equilibrium_status: str
+    message: str
+
+
 @dataclass(frozen=True)
 class TopOptResultSummary:
     """Final topology optimization outcome and reconstructed geometry artifact keys."""
@@ -330,6 +350,10 @@ class TopOptResultSummary:
     weight_savings: WeightSavingsMetrics | None = None
     mesh_id: str | None = None
     history_artifact_key: str | None = None
+    pnorm_stress_value: float | None = None
+    true_peak_von_mises: float | None = None
+    revalidation_status: RevalidationStatus = RevalidationStatus.PENDING
+    revalidation: TopOptRevalidationSummary | None = None
 
 
 @dataclass(frozen=True)
