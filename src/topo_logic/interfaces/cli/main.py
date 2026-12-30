@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
@@ -42,6 +43,21 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Keep previous SQLite DB and artifacts on startup instead of starting clean.",
+    )
+
+    vv_parser = subparsers.add_parser(
+        "vv", help="Run formal Verification & Validation analytical benchmark suite."
+    )
+    vv_parser.add_argument(
+        "--json", action="store_true", default=False, help="Emit JSON V&V report."
+    )
+
+    batch_parser = subparsers.add_parser(
+        "batch", help="Execute a reproducible JSON batch study specification."
+    )
+    batch_parser.add_argument("spec_path", type=Path, help="Path to JSON batch spec.")
+    batch_parser.add_argument(
+        "--output", type=Path, default=None, help="Optional path to write JSON report."
     )
     return parser
 
@@ -95,6 +111,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             overrides["data_dir"] = args.data_dir
         updated_settings = settings.model_copy(update=overrides) if overrides else settings
         return _cmd_serve(updated_settings, persist_data=bool(args.persist_data))
+
+    if args.command == "vv":
+        from topo_logic.infrastructure.fem.vv_benchmarks import run_vv_benchmark_suite
+
+        report = run_vv_benchmark_suite()
+        if args.json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            print(
+                f"Topo_Logic V&V Suite: {report.passed_count}/{report.total_count} passed"
+            )
+            for c in report.cases:
+                mark = "PASS" if c.passed else "FAIL"
+                print(
+                    f"  [{mark}] {c.id}: err={c.relative_error_pct:.3f}% "
+                    f"(tol={c.tolerance_pct:.2f}%)"
+                )
+        return 0 if report.all_passed else 1
+
+    if args.command == "batch":
+        from topo_logic.infrastructure.fem.batch_runner import execute_batch_spec
+
+        spec_data = json.loads(args.spec_path.read_text(encoding="utf-8"))
+        out = execute_batch_spec(spec_data)
+        rendered = json.dumps(out, indent=2)
+        if args.output is not None:
+            args.output.write_text(rendered, encoding="utf-8")
+        else:
+            print(rendered)
+        return 0 if out["all_ok"] else 1
 
     parser.print_help()
     return 1
