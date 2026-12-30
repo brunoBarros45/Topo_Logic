@@ -4,6 +4,12 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.9-alpha] - 2026-12-30 — Phase 4.6.7: High-Cycle Fatigue Analysis (S-N Life & Palmgren-Miner)
+
+### Added
+- **Basquin S-N Fatigue Engine (`fatigue.py`, `domain/study.py`, `domain/results.py`)**: Multi-block cyclic spectrum evaluation ($R=0$, $R=-1$, custom $R$), Goodman/Gerber/Soderberg mean-stress corrections, surface-finish & FDM anisotropy knock-down factors, Palmgren-Miner cumulative damage, and explicit engineering assumptions.
+- **API & 3D Fatigue Contours (`routers/studies.py`, `FatigueAnalysisCard.tsx`, `VtkResultsViewport.tsx`)**: Added `POST /jobs/{id}/fatigue`, `GET /fatigue/{key}/field/{field}`, KPI badges, and 3D `fatigue_log10_life` / `fatigue_safety_factor` colormap overlays.
+
 ## [0.6.8-alpha] - 2026-12-30 — Phase 4.6.6: Modal Analysis (Vibrations) & Linear Euler Buckling
 
 ### Added

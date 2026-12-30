@@ -122,7 +122,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - **3D Modal Analysis ($\mathbf{K}\boldsymbol{\phi} = \omega^2\mathbf{M}\boldsymbol{\phi}$)**: consistent/lumped mass matrix assembly and Lanczos `eigsh` solver returning the first $N$ natural frequencies (Hz), participation factors, and 3D harmonic mode-shape animation.
 - **Linear Euler Buckling ($(\mathbf{K} + \lambda\mathbf{K}_\sigma)\boldsymbol{\phi} = \mathbf{0}$)**: geometric stiffness matrix $\mathbf{K}_\sigma$ from static preload yielding critical load factors $\lambda_{\text{cr}}$ and 3D instability modes clearly separated from linear static results.
 
-### Phase 4.6.7 — High-Cycle Fatigue Analysis (S-N Life & Cumulative Damage)
+### Phase 4.6.7 — High-Cycle Fatigue Analysis (S-N Life & Cumulative Damage) ✅ Done
 - High-cycle fatigue (**Basquin S-N** + endurance limit) supporting pulsating ($R=0$), reversed ($R=-1$), or arbitrary $R$-ratio cycles and multi-block spectra (**Palmgren-Miner damage rule**).
 - Mean-stress corrections (**Goodman**, **Gerber**, **Soderberg**), 3D **Fatigue Life ($\log_{10} N_f$)** and **Fatigue Safety Factor ($n_f$)** contour maps with documented surface-finish and FDM anisotropy assumptions.
 

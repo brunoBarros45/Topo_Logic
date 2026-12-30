@@ -56,9 +56,16 @@ export interface ActiveModeOverlay {
   isBuckling: boolean;
 }
 
+export interface ActiveFatigueOverlay {
+  artifactKey: string;
+  field: "fatigue_log10_life" | "fatigue_safety_factor" | "miner_damage";
+  label: string;
+}
+
 export interface PostProcessState {
   activeLoadCaseId: string | null;
   activeModeOverlay: ActiveModeOverlay | null;
+  activeFatigueOverlay: ActiveFatigueOverlay | null;
   scalarField: ScalarFieldName;
   colormap: ColormapName;
   autoRange: boolean;
@@ -90,6 +97,7 @@ export interface PostProcessState {
 
   setActiveLoadCaseId: (id: string | null) => void;
   setActiveModeOverlay: (overlay: ActiveModeOverlay | null) => void;
+  setActiveFatigueOverlay: (overlay: ActiveFatigueOverlay | null) => void;
   setScalarField: (field: ScalarFieldName) => void;
   setColormap: (cmap: ColormapName) => void;
   setAutoRange: (auto: boolean) => void;
@@ -121,6 +129,7 @@ export interface PostProcessState {
 export const usePostProcessStore = create<PostProcessState>((set) => ({
   activeLoadCaseId: null,
   activeModeOverlay: null,
+  activeFatigueOverlay: null,
   scalarField: "von_mises",
   colormap: "turbo",
   autoRange: true,
@@ -152,6 +161,7 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
 
   setActiveLoadCaseId: (activeLoadCaseId) => set({ activeLoadCaseId }),
   setActiveModeOverlay: (activeModeOverlay) => set({ activeModeOverlay }),
+  setActiveFatigueOverlay: (activeFatigueOverlay) => set({ activeFatigueOverlay }),
   setScalarField: (scalarField) => set({ scalarField, probeReading: null }),
   setColormap: (colormap) => set({ colormap }),
   setAutoRange: (autoRange) => set({ autoRange }),

@@ -379,3 +379,32 @@ class BucklingResultSummary:
     modes: tuple[BucklingModeSummary, ...]
     mode_fields_key: str
     solve_time_ms: float
+
+
+@dataclass(frozen=True)
+class FatigueBlockDamageSummary:
+    """Cumulative Palmgren-Miner damage contribution for one cyclic block."""
+
+    load_case_id: str
+    cycles: float
+    load_ratio_r: float
+    max_damage: float
+    min_life_cycles: float
+
+
+@dataclass(frozen=True)
+class FatigueResultSummary:
+    """Summary of high-cycle Basquin S-N fatigue analysis and nodal field artifact."""
+
+    job_id: str
+    mean_stress_correction: str
+    min_life_cycles: float
+    min_log10_life: float
+    min_safety_factor: float
+    max_miner_damage: float
+    is_infinite_life: bool
+    effective_endurance_limit: float
+    stress_unit: str
+    assumptions: tuple[str, ...]
+    block_damages: tuple[FatigueBlockDamageSummary, ...]
+    fields_artifact_key: str

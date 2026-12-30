@@ -1,4 +1,5 @@
 import "@kitware/vtk.js/Rendering/Profiles/Geometry";
+import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
 import vtkPoints from "@kitware/vtk.js/Common/Core/Points";
 import vtkPlane from "@kitware/vtk.js/Common/DataModel/Plane";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
@@ -112,6 +113,7 @@ export function VtkResultsViewport({
   const cameraSyncEnabled = useWorkspaceStore((s) => s.cameraSyncEnabled);
   const {
     activeModeOverlay,
+    activeFatigueOverlay,
     scalarField,
     colormap,
     autoRange,
@@ -569,6 +571,41 @@ export function VtkResultsViewport({
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [activeModeOverlay, resource, revision]);
+
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !resource || resource.kind !== "vtk-fem" || !activeFatigueOverlay) return;
+    let cancelled = false;
+    void apiClient
+      .fetchFatigueField(activeFatigueOverlay.artifactKey, activeFatigueOverlay.field)
+      .then((ab) => {
+        if (cancelled || !runtimeRef.current) return;
+        const arr = new Float32Array(ab);
+        const pd = rt.warpedPoly.getPointData();
+        if (arr.length !== rt.warpedPoints.getNumberOfPoints()) return;
+        const name = activeFatigueOverlay.field;
+        let minV = Infinity;
+        let maxV = -Infinity;
+        for (let i = 0; i < arr.length; i += 1) {
+          if (arr[i] < minV) minV = arr[i];
+          if (arr[i] > maxV) maxV = arr[i];
+        }
+        const da = vtkDataArray.newInstance({ name, values: arr, numberOfComponents: 1 });
+        pd.addArray(da);
+        pd.setActiveScalars(name);
+        applyColormapToTransferFunction(rt.ctf, minV, Math.max(maxV, minV + 1e-6), colormap);
+        rt.mapper.setScalarRange(minV, Math.max(maxV, minV + 1e-6));
+        rt.warpedPoly.modified();
+        rt.mapper.modified();
+        rt.grw.getRenderWindow().render();
+      })
+      .catch(() => {
+        /* ignore cancelled fatigue fetch */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFatigueOverlay, resource, revision, colormap]);
 
   useEffect(() => {
     const rt = runtimeRef.current;
