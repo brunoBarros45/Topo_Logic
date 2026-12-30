@@ -66,6 +66,13 @@ class SolverKind(StrEnum):
     PCG_AMG = "pcg_amg"
 
 
+class H8Formulation(StrEnum):
+    """Element integration formulation for 8-node hexahedral (H8) bricks."""
+
+    STANDARD = "standard"
+    B_BAR = "b_bar"
+
+
 class OptimizerKind(StrEnum):
     """Topology optimization update algorithm."""
 
@@ -119,6 +126,7 @@ class FemStudyConfig:
     solver_kind: SolverKind = SolverKind.AUTO
     section_band: SectionBandConfig | None = None
     soft_springs: bool = False
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
 
     def __post_init__(self) -> None:
         if not self.geometry_id.strip():

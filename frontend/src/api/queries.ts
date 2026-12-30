@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { apiClient } from "@/api/apiClient";
 import type {
+  ElementType,
   FemStudyCreateRequest,
   GeometryAssetResponse,
   MeshQuality,
@@ -101,7 +102,7 @@ export function useGenerateMeshMutation(projectId: string | null) {
   return useMutation({
     mutationFn: (params: {
       geometryId: string;
-      elementType: "H8" | "C3D4" | "C3D10";
+      elementType: ElementType;
       targetElementSize?: number | null;
       quality?: MeshQuality | null;
     }) => apiClient.generateMesh({ projectId: projectId!, ...params }),
@@ -125,6 +126,13 @@ export function useJobsQuery(projectId: string | null) {
     queryFn: () => apiClient.listJobs(projectId!),
     enabled: Boolean(projectId),
     refetchInterval: 4_000,
+  });
+}
+
+export function useFemPreflightMutation(projectId: string | null) {
+  return useMutation({
+    mutationFn: (body: FemStudyCreateRequest) =>
+      apiClient.runFemPreflight(projectId!, body),
   });
 }
 

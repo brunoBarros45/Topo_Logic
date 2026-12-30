@@ -5,11 +5,13 @@ import {
   Play,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { useMemo, useEffect, useId, useRef } from "react";
 
 import {
+  useFemPreflightMutation,
   useFemSummaryQuery,
   useGenerateMeshMutation,
   useGeometriesQuery,
@@ -69,6 +71,7 @@ export function Step4CalculateResults() {
   const jobsQuery = useJobsQuery(activeProjectId);
   const materialsQuery = useMaterialsQuery(s.unitSystem);
   const meshMutation = useGenerateMeshMutation(activeProjectId);
+  const preflightMutation = useFemPreflightMutation(activeProjectId);
   const femMutation = useSubmitFemMutation(activeProjectId);
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
   const promoteMutation = usePromoteTopOptMutation(activeProjectId);
@@ -148,7 +151,7 @@ export function Step4CalculateResults() {
   const hasLoad = totalLoads > 0 && !needsSecondWringLoad;
   const canSubmit = hasGeometry && hasFixed && hasLoad;
 
-  const buildPayloadBase = (meshId: string, elementType: "H8" | "C3D4" | "C3D10") => ({
+  const buildPayloadBase = (meshId: string, elementType: ElementType) => ({
     geometry_id: activeGeometryId!,
     mesh_id: meshId,
     unit_system: s.unitSystem,
@@ -163,12 +166,20 @@ export function Step4CalculateResults() {
     load_cases: s.loadCases,
     element_type: elementType,
     solver_kind: s.solverKind,
+    h8_formulation: s.h8Formulation,
     section_band: compileSectionBand(
       s.bandSection,
       activeGeometry?.diagnostics.bounds ?? null,
     ),
     soft_springs: s.softSprings,
   });
+
+  const handleRunPreflight = async () => {
+    if (!canSubmit || !activeMesh) return;
+    await preflightMutation.mutateAsync(
+      buildPayloadBase(activeMesh.id, activeMesh.element_type),
+    );
+  };
 
   const handleCalculateFem = async () => {
     if (!canSubmit || !activeMesh) return;
@@ -402,6 +413,71 @@ export function Step4CalculateResults() {
 
       {/* Primary Action Card */}
       <Card className="space-y-2.5">
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 text-xs"
+            disabled={!canSubmit || preflightMutation.isPending || busy}
+            onClick={() => void handleRunPreflight()}
+            data-testid="preflight-btn"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            <span>{preflightMutation.isPending ? "..." : t("preflightBtn")}</span>
+          </Button>
+          <HelpTip topic={t("preflightBtn")} text={t("helpPreflight")} />
+        </div>
+
+        {preflightMutation.data && (
+          <div
+            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 text-[10px] space-y-1.5"
+            data-testid="preflight-panel"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[11px]">{t("preflightTitle")}</span>
+              <Badge
+                variant={
+                  !preflightMutation.data.is_ready
+                    ? "destructive"
+                    : preflightMutation.data.checks.some((c) => c.severity === "warning")
+                      ? "warning"
+                      : "success"
+                }
+              >
+                {!preflightMutation.data.is_ready
+                  ? t("preflightBlocked")
+                  : preflightMutation.data.checks.some((c) => c.severity === "warning")
+                    ? t("preflightWarnings")
+                    : t("preflightReady")}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-2 gap-1 font-mono-tech text-[var(--text-muted)]">
+              <span>DOFs: {preflightMutation.data.free_dofs.toLocaleString()}</span>
+              <span>RAM ≈ {preflightMutation.data.estimated_memory_mb.toFixed(1)} MB</span>
+              <span>SJ mín: {preflightMutation.data.min_scaled_jacobian.toFixed(3)}</span>
+              <span>Asp máx: {preflightMutation.data.max_aspect_ratio.toFixed(2)}</span>
+              <span>Modos ríg.: {preflightMutation.data.unrestrained_rigid_modes}</span>
+              <span>{preflightMutation.data.recommended_solver}</span>
+            </div>
+            <ul className="space-y-0.5 border-t border-[var(--border-subtle)] pt-1">
+              {preflightMutation.data.checks.map((chk) => (
+                <li
+                  key={chk.code}
+                  className={
+                    chk.severity === "blocking"
+                      ? "text-red-300"
+                      : chk.severity === "warning"
+                        ? "text-amber-300"
+                        : "text-emerald-300"
+                  }
+                >
+                  • <span className="font-semibold">{chk.title}:</span> {chk.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="flex items-center gap-1.5">
           <Button
             className="flex-1 h-9 text-xs"
@@ -709,6 +785,37 @@ export function Step4CalculateResults() {
               </>
             )}
           </div>
+
+          {femSummary.data?.telemetry && (
+            <details
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 text-[10px]"
+              data-testid="solver-telemetry-details"
+            >
+              <summary className="flex cursor-pointer items-center justify-between font-semibold text-[var(--text-muted)]">
+                <span>{t("solverTelemetryTitle")}</span>
+                <HelpTip topic={t("solverTelemetryTitle")} text={t("helpSolverTelemetry")} />
+              </summary>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 font-mono-tech text-[var(--text-muted)]">
+                <span>Solver: {femSummary.data.telemetry.solver_used}</span>
+                <span>
+                  Elem: {femSummary.data.telemetry.element_type}
+                  {femSummary.data.telemetry.element_type === "H8"
+                    ? ` (${femSummary.data.telemetry.h8_formulation})`
+                    : ""}
+                </span>
+                <span>DOFs: {femSummary.data.telemetry.free_dofs.toLocaleString()}</span>
+                <span>Iters: {femSummary.data.telemetry.iterations}</span>
+                <span>
+                  Res: {femSummary.data.telemetry.relative_residual.toExponential(2)}
+                </span>
+                <span>
+                  κ≈{femSummary.data.telemetry.condition_estimate.toExponential(1)}
+                </span>
+                <span>Tiempo: {femSummary.data.telemetry.solve_time_ms.toFixed(1)} ms</span>
+                <span>Ver: v{femSummary.data.telemetry.engine_version}</span>
+              </div>
+            </details>
+          )}
 
           <Button
             variant="ghost"

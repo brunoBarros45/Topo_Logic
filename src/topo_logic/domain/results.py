@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 
 from topo_logic.domain.exceptions import DomainValidationError
 from topo_logic.domain.materials import IsotropicMaterial
@@ -43,6 +44,60 @@ class LoadCaseFemSummary:
     equilibrium: EquilibriumCheck
 
 
+class DiagnosticSeverity(StrEnum):
+    """Severity level for pre-flight FEM diagnostic checks."""
+
+    OK = "ok"
+    WARNING = "warning"
+    BLOCKING = "blocking"
+
+
+@dataclass(frozen=True)
+class PreFlightCheckItem:
+    """Single pre-flight verification item before running a FEM solver."""
+
+    code: str
+    severity: DiagnosticSeverity
+    title: str
+    message: str
+
+
+@dataclass(frozen=True)
+class PreFlightReport:
+    """Comprehensive pre-flight model audit prior to stiffness assembly and solve."""
+
+    is_ready: bool
+    element_type: str
+    node_count: int
+    element_count: int
+    total_dofs: int
+    free_dofs: int
+    fixed_dofs: int
+    connected_components: int
+    unrestrained_rigid_modes: int
+    min_scaled_jacobian: float
+    max_aspect_ratio: float
+    estimated_memory_mb: float
+    recommended_solver: str
+    checks: tuple[PreFlightCheckItem, ...]
+
+
+@dataclass(frozen=True)
+class SolverTelemetry:
+    """Reproducibility and convergence telemetry recorded for every FEM solve."""
+
+    solver_used: str
+    element_type: str
+    h8_formulation: str
+    total_dofs: int
+    free_dofs: int
+    iterations: int
+    relative_residual: float
+    condition_estimate: float
+    solve_time_ms: float
+    engine_version: str
+
+
 @dataclass(frozen=True)
 class FemResultSummary:
     """Complete FEM study output summary referencing binary Float32 field artifacts."""
@@ -51,6 +106,7 @@ class FemResultSummary:
     load_case_results: tuple[LoadCaseFemSummary, ...]
     fields_artifact_key: str
     mesh_id: str | None = None
+    telemetry: SolverTelemetry | None = None
 
 
 @dataclass(frozen=True)

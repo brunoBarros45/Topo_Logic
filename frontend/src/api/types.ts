@@ -1,7 +1,9 @@
 export type UnitSystem = "mm_N_MPa" | "m_N_Pa";
 export type AxisConvention = "Z_up" | "Y_up";
 export type GeometryFormat = "stl" | "obj" | "ply" | "step";
-export type ElementType = "H8" | "C3D4" | "C3D10";
+export type ElementType = "H8" | "HEX20" | "C3D4" | "C3D10";
+export type H8Formulation = "standard" | "b_bar";
+export type DiagnosticSeverity = "ok" | "warning" | "blocking";
 export type MeshQuality = "coarse" | "medium" | "fine" | "ultra";
 export type SolverKind = "auto" | "direct" | "pcg_amg";
 export type FilterKind = "cone_density" | "heaviside_projection";
@@ -237,6 +239,7 @@ export interface FemStudyCreateRequest {
   solver_kind: SolverKind;
   section_band?: SectionBandSchema | null;
   soft_springs?: boolean;
+  h8_formulation?: H8Formulation;
 }
 
 export interface TopOptStudyCreateRequest {
@@ -302,10 +305,48 @@ export interface LoadCaseFemSummaryResponse {
   equilibrium: EquilibriumCheckResponse;
 }
 
+export interface SolverTelemetryResponse {
+  solver_used: string;
+  element_type: string;
+  h8_formulation: string;
+  total_dofs: number;
+  free_dofs: number;
+  iterations: number;
+  relative_residual: number;
+  condition_estimate: number;
+  solve_time_ms: number;
+  engine_version: string;
+}
+
+export interface PreFlightCheckItem {
+  code: string;
+  severity: DiagnosticSeverity;
+  title: string;
+  message: string;
+}
+
+export interface PreFlightReportResponse {
+  is_ready: boolean;
+  element_type: string;
+  node_count: number;
+  element_count: number;
+  total_dofs: number;
+  free_dofs: number;
+  fixed_dofs: number;
+  connected_components: number;
+  unrestrained_rigid_modes: number;
+  min_scaled_jacobian: number;
+  max_aspect_ratio: number;
+  estimated_memory_mb: number;
+  recommended_solver: string;
+  checks: PreFlightCheckItem[];
+}
+
 export interface FemResultSummaryResponse {
   job_id: string;
   mesh_id: string | null;
   load_case_results: LoadCaseFemSummaryResponse[];
+  telemetry?: SolverTelemetryResponse | null;
 }
 
 export interface WeightSavingsResponse {

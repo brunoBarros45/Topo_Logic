@@ -24,6 +24,7 @@ class ElementType(StrEnum):
     """Volumetric finite element formulations."""
 
     H8 = "H8"
+    HEX20 = "HEX20"
     C3D4 = "C3D4"
     C3D10 = "C3D10"
 
@@ -181,6 +182,24 @@ def recommend_element_size(
         h_vol = float((vol / budgets[quality]) ** (1.0 / 3.0))
         h_wall = float(t_est / wall_divs[quality])
         h_grid_floor = float((bbox_vol / 180_000.0) ** (1.0 / 3.0))
+        return float(max(min(h_vol, h_wall), h_grid_floor))
+
+    if element_type is ElementType.HEX20:
+        budgets = {
+            MeshQuality.COARSE: 250.0,
+            MeshQuality.MEDIUM: 1200.0,
+            MeshQuality.FINE: 3200.0,
+            MeshQuality.ULTRA: 8000.0,
+        }
+        wall_divs = {
+            MeshQuality.COARSE: 1.0,
+            MeshQuality.MEDIUM: 1.5,
+            MeshQuality.FINE: 2.0,
+            MeshQuality.ULTRA: 2.5,
+        }
+        h_vol = float((vol / budgets[quality]) ** (1.0 / 3.0))
+        h_wall = float(t_est / wall_divs[quality])
+        h_grid_floor = float((bbox_vol / 60_000.0) ** (1.0 / 3.0))
         return float(max(min(h_vol, h_wall), h_grid_floor))
 
     if element_type is ElementType.C3D10:

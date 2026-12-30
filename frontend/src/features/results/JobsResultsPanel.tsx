@@ -90,6 +90,29 @@ export function JobsResultsPanel() {
       {femQuery.data && (
         <Card className="space-y-2 text-[11px]">
           <CardTitle>FEM Summary</CardTitle>
+          {femQuery.data.telemetry && (
+            <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 font-mono-tech text-[10px] space-y-0.5">
+              <div className="flex items-center justify-between font-sans font-semibold text-[var(--text-muted)]">
+                <span>{t("solverTelemetryTitle")}</span>
+                <HelpTip topic={t("solverTelemetryTitle")} text={t("helpSolverTelemetry")} />
+              </div>
+              <div>
+                {femQuery.data.telemetry.solver_used} · {femQuery.data.telemetry.element_type}
+                {femQuery.data.telemetry.element_type === "H8"
+                  ? ` (${femQuery.data.telemetry.h8_formulation})`
+                  : ""}
+              </div>
+              <div>
+                DOFs: {femQuery.data.telemetry.free_dofs.toLocaleString()} · Iters:{" "}
+                {femQuery.data.telemetry.iterations} ·{" "}
+                {femQuery.data.telemetry.solve_time_ms.toFixed(1)} ms
+              </div>
+              <div>
+                Res: {femQuery.data.telemetry.relative_residual.toExponential(2)} · κ≈
+                {femQuery.data.telemetry.condition_estimate.toExponential(1)}
+              </div>
+            </div>
+          )}
           {femQuery.data.load_case_results.map((lc) => (
             <div
               key={lc.load_case_id}

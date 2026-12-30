@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from topo_logic.domain.exceptions import DomainValidationError, InvalidGeometryError
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.materials import IsotropicMaterial
+from topo_logic.domain.study import H8Formulation
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
 
 _H8_CORNERS: NDArray[np.float64] = np.array(
@@ -145,6 +146,181 @@ def h8_brick_stiffness(
             for zeta in (-gp, gp):
                 b_mat = _assemble_b_from_dnds(_h8_shape_derivatives(xi, eta, zeta, hx, hy, hz))
                 ke += (b_mat.T @ d_matrix @ b_mat) * det_j
+    return 0.5 * (ke + ke.T)
+
+
+def _volumetric_projection(b_mat: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Extract the volumetric part B_vol = (1/3) m (m^T B) of a (6, ndof) strain matrix."""
+    b_vol = np.zeros_like(b_mat)
+    mean_eps = (b_mat[0, :] + b_mat[1, :] + b_mat[2, :]) / 3.0
+    b_vol[0, :] = mean_eps
+    b_vol[1, :] = mean_eps
+    b_vol[2, :] = mean_eps
+    return b_vol
+
+
+def h8_brick_stiffness_b_bar(
+    hx: float, hy: float, hz: float, d_matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Compute anti-locking 24x24 H8 B-bar stiffness (mean dilatation at centroid)."""
+    gp = 1.0 / math.sqrt(3.0)
+    det_j = (hx * hy * hz) / 8.0
+    b_center = _assemble_b_from_dnds(_h8_shape_derivatives(0.0, 0.0, 0.0, hx, hy, hz))
+    b_vol_bar = _volumetric_projection(b_center)
+    ke = np.zeros((24, 24), dtype=np.float64)
+    for xi in (-gp, gp):
+        for eta in (-gp, gp):
+            for zeta in (-gp, gp):
+                b_mat = _assemble_b_from_dnds(_h8_shape_derivatives(xi, eta, zeta, hx, hy, hz))
+                b_bar = b_mat - _volumetric_projection(b_mat) + b_vol_bar
+                ke += (b_bar.T @ d_matrix @ b_bar) * det_j
+    return 0.5 * (ke + ke.T)
+
+
+def h8_general_stiffness_b_bar(
+    coords: NDArray[np.float64], d_matrix: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64], float]:
+    """Compute isoparametric B-bar 24x24 stiffness, centroid B-matrix, and volume for H8."""
+    gp = 1.0 / math.sqrt(3.0)
+    xi_c = _H8_CORNERS[:, 0]
+    eta_c = _H8_CORNERS[:, 1]
+    zeta_c = _H8_CORNERS[:, 2]
+
+    def _dnds_ref(xi: float, eta: float, zeta: float) -> NDArray[np.float64]:
+        return np.vstack(
+            [
+                0.125 * xi_c * (1.0 + eta_c * eta) * (1.0 + zeta_c * zeta),
+                0.125 * (1.0 + xi_c * xi) * eta_c * (1.0 + zeta_c * zeta),
+                0.125 * (1.0 + xi_c * xi) * (1.0 + eta_c * eta) * zeta_c,
+            ]
+        )
+
+    dn_center = _dnds_ref(0.0, 0.0, 0.0)
+    jac_c = dn_center @ coords
+    b_center = _assemble_b_from_dnds(np.linalg.solve(jac_c, dn_center))
+    b_vol_bar = _volumetric_projection(b_center)
+
+    ke = np.zeros((24, 24), dtype=np.float64)
+    volume = 0.0
+    for xi in (-gp, gp):
+        for eta in (-gp, gp):
+            for zeta in (-gp, gp):
+                dn_ref = _dnds_ref(xi, eta, zeta)
+                jac = dn_ref @ coords
+                det_j = float(np.linalg.det(jac))
+                if det_j <= 0.0:
+                    raise InvalidGeometryError("Degenerate or inverted H8 element encountered.")
+                b_mat = _assemble_b_from_dnds(np.linalg.solve(jac, dn_ref))
+                b_bar = b_mat - _volumetric_projection(b_mat) + b_vol_bar
+                ke += (b_bar.T @ d_matrix @ b_bar) * det_j
+                volume += det_j
+    return 0.5 * (ke + ke.T), b_center, volume
+
+
+_HEX20_NODES: NDArray[np.float64] = np.array(
+    [
+        [-1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [-1.0, 1.0, 1.0],
+        [0.0, -1.0, -1.0],
+        [1.0, 0.0, -1.0],
+        [0.0, 1.0, -1.0],
+        [-1.0, 0.0, -1.0],
+        [0.0, -1.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [0.0, 1.0, 1.0],
+        [-1.0, 0.0, 1.0],
+        [-1.0, -1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [-1.0, 1.0, 0.0],
+    ],
+    dtype=np.float64,
+)
+
+
+def hex20_ref_derivatives(xi: float, eta: float, zeta: float) -> NDArray[np.float64]:
+    """Return exact (3, 20) reference derivatives dN/d(xi, eta, zeta) for Serendipity HEX20."""
+    dnds = np.zeros((3, 20), dtype=np.float64)
+    for a in range(8):
+        xc, ec, zc = _HEX20_NODES[a]
+        px = 1.0 + xc * xi
+        pe = 1.0 + ec * eta
+        pz = 1.0 + zc * zeta
+        s = xc * xi + ec * eta + zc * zeta
+        dnds[0, a] = 0.125 * xc * pe * pz * (s + xc * xi - 1.0)
+        dnds[1, a] = 0.125 * ec * px * pz * (s + ec * eta - 1.0)
+        dnds[2, a] = 0.125 * zc * px * pe * (s + zc * zeta - 1.0)
+    for a in (8, 10, 12, 14):
+        _, ec, zc = _HEX20_NODES[a]
+        pe = 1.0 + ec * eta
+        pz = 1.0 + zc * zeta
+        omx = 1.0 - xi * xi
+        dnds[0, a] = -0.5 * xi * pe * pz
+        dnds[1, a] = 0.25 * ec * omx * pz
+        dnds[2, a] = 0.25 * zc * omx * pe
+    for a in (9, 11, 13, 15):
+        xc, _, zc = _HEX20_NODES[a]
+        px = 1.0 + xc * xi
+        pz = 1.0 + zc * zeta
+        ome = 1.0 - eta * eta
+        dnds[0, a] = 0.25 * xc * ome * pz
+        dnds[1, a] = -0.5 * eta * px * pz
+        dnds[2, a] = 0.25 * zc * px * ome
+    for a in (16, 17, 18, 19):
+        xc, ec, _ = _HEX20_NODES[a]
+        px = 1.0 + xc * xi
+        pe = 1.0 + ec * eta
+        omz = 1.0 - zeta * zeta
+        dnds[0, a] = 0.25 * xc * pe * omz
+        dnds[1, a] = 0.25 * ec * px * omz
+        dnds[2, a] = -0.5 * zeta * px * pe
+    return dnds
+
+
+def hex20_brick_stiffness(
+    hx: float, hy: float, hz: float, d_matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Compute exact 60x60 HEX20 brick stiffness matrix via 3x3x3 Gauss-Legendre integration."""
+    gp = math.sqrt(3.0 / 5.0)
+    pts = (-gp, 0.0, gp)
+    wts = (5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0)
+    det_j = (hx * hy * hz) / 8.0
+    scale_vec = np.array([[2.0 / hx], [2.0 / hy], [2.0 / hz]], dtype=np.float64)
+    ke = np.zeros((60, 60), dtype=np.float64)
+    for xi, wx in zip(pts, wts, strict=True):
+        for eta, we in zip(pts, wts, strict=True):
+            for zeta, wz in zip(pts, wts, strict=True):
+                dnds = hex20_ref_derivatives(xi, eta, zeta) * scale_vec
+                b_mat = _assemble_b_from_dnds(dnds)
+                ke += (b_mat.T @ d_matrix @ b_mat) * (det_j * wx * we * wz)
+    return 0.5 * (ke + ke.T)
+
+
+def hex20_general_stiffness(
+    coords: NDArray[np.float64], d_matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Compute isoparametric 60x60 HEX20 stiffness matrix via 3x3x3 Gauss quadrature."""
+    gp = math.sqrt(3.0 / 5.0)
+    pts = (-gp, 0.0, gp)
+    wts = (5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0)
+    ke = np.zeros((60, 60), dtype=np.float64)
+    for xi, wx in zip(pts, wts, strict=True):
+        for eta, we in zip(pts, wts, strict=True):
+            for zeta, wz in zip(pts, wts, strict=True):
+                dn_ref = hex20_ref_derivatives(xi, eta, zeta)
+                jac = dn_ref @ coords
+                det_j = float(np.linalg.det(jac))
+                if det_j <= 0.0:
+                    raise InvalidGeometryError("Degenerate or inverted HEX20 element encountered.")
+                dnds = np.linalg.solve(jac, dn_ref)
+                b_mat = _assemble_b_from_dnds(dnds)
+                ke += (b_mat.T @ d_matrix @ b_mat) * (det_j * wx * we * wz)
     return 0.5 * (ke + ke.T)
 
 
@@ -307,6 +483,7 @@ def assemble_global_stiffness(
     mesh: VolumeMeshData,
     material: IsotropicMaterial,
     element_scale: NDArray[np.float64] | None = None,
+    h8_formulation: H8Formulation = H8Formulation.B_BAR,
 ) -> sp.csc_matrix:
     """Assemble global sparse symmetric stiffness matrix K in CSC format."""
     n_nodes = len(mesh.nodes)
@@ -331,7 +508,25 @@ def assemble_global_stiffness(
     # Fast vectorized assembly path for uniform H8 voxel grids
     if mesh.element_type is ElementType.H8 and mesh.voxel_pitch is not None:
         hx, hy, hz = mesh.voxel_pitch
-        k0 = h8_brick_stiffness(hx, hy, hz, d_matrix)
+        k0 = (
+            h8_brick_stiffness_b_bar(hx, hy, hz, d_matrix)
+            if h8_formulation is H8Formulation.B_BAR
+            else h8_brick_stiffness(hx, hy, hz, d_matrix)
+        )
+        scales = (
+            np.ones(n_elem, dtype=np.float64)
+            if element_scale is None
+            else np.asarray(element_scale, dtype=np.float64)
+        )
+        rows = np.repeat(edof, dofs_per_elem, axis=1).ravel()
+        cols = np.tile(edof, (1, dofs_per_elem)).ravel()
+        vals = (scales[:, None] * k0.ravel()[None, :]).ravel()
+        return sp.coo_matrix((vals, (rows, cols)), shape=(ndof, ndof)).tocsc()
+
+    # Fast vectorized assembly path for uniform HEX20 voxel grids
+    if mesh.element_type is ElementType.HEX20 and mesh.voxel_pitch is not None:
+        hx, hy, hz = mesh.voxel_pitch
+        k0 = hex20_brick_stiffness(hx, hy, hz, d_matrix)
         scales = (
             np.ones(n_elem, dtype=np.float64)
             if element_scale is None
@@ -373,7 +568,12 @@ def assemble_global_stiffness(
     for e_idx in range(n_elem):
         coords = mesh.nodes[mesh.elements[e_idx]]
         if mesh.element_type is ElementType.H8:
-            ke, _, _ = h8_general_stiffness_and_center_b(coords, d_matrix)
+            if h8_formulation is H8Formulation.B_BAR:
+                ke, _, _ = h8_general_stiffness_b_bar(coords, d_matrix)
+            else:
+                ke, _, _ = h8_general_stiffness_and_center_b(coords, d_matrix)
+        elif mesh.element_type is ElementType.HEX20:
+            ke = hex20_general_stiffness(coords, d_matrix)
         else:
             raise DomainValidationError(f"Unsupported element type '{mesh.element_type.value}'.")
 

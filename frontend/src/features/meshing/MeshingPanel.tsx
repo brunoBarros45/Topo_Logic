@@ -106,6 +106,7 @@ export function MeshingPanel() {
               onChange={(e) => setElementType(e.target.value as ElementType)}
             >
               <option value="H8">H8 (Hexa Voxel)</option>
+              <option value="HEX20">HEX20 (Quad Hex20)</option>
               <option value="C3D10">C3D10 (Gmsh Tet10)</option>
               <option value="C3D4">C3D4 (Gmsh Tet4)</option>
             </NativeSelect>

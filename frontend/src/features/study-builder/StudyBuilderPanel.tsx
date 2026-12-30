@@ -13,6 +13,7 @@ import {
 import type {
   DesignZoneType,
   FilterKind,
+  H8Formulation,
   OptimizerKind,
   SolverKind,
 } from "@/api/types";
@@ -165,6 +166,7 @@ export function StudyBuilderPanel() {
       load_cases: s.loadCases,
       element_type: activeMesh.element_type,
       solver_kind: s.solverKind,
+      h8_formulation: s.h8Formulation,
       section_band: compileSectionBand(
         s.bandSection,
         activeGeometry?.diagnostics.bounds ?? null,
@@ -259,6 +261,25 @@ export function StudyBuilderPanel() {
             </NativeSelect>
           </div>
         </div>
+
+        {activeMesh?.element_type === "H8" && (
+          <div>
+            <div className="flex items-center gap-1 mb-0.5">
+              <Label htmlFor={`${solverId}-h8`} className="mb-0">
+                {t("h8FormulationLabel")}
+              </Label>
+              <HelpTip topic={t("h8FormulationLabel")} text={t("helpH8Formulation")} />
+            </div>
+            <NativeSelect
+              id={`${solverId}-h8`}
+              value={s.h8Formulation}
+              onChange={(e) => s.setH8Formulation(e.target.value as H8Formulation)}
+            >
+              <option value="b_bar">B-bar (Anti-locking)</option>
+              <option value="standard">Standard (2×2×2 Gauss)</option>
+            </NativeSelect>
+          </div>
+        )}
 
         <div>
           <Label htmlFor={matId}>{t("materialPreset")}</Label>

@@ -135,11 +135,11 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.2a0",
+              version: "0.6.3a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
-              supported_elements: ["H8", "C3D4", "C3D10"],
+              supported_elements: ["H8", "HEX20", "C3D4", "C3D10"],
             }),
           };
         }
@@ -432,5 +432,14 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(denseSummary.samplePoints.length).toBe(120);
     expect(Math.min(...xsDense)).toBeLessThan(1.0);
     expect(Math.max(...xsDense)).toBeGreaterThan(99.0);
+  });
+
+  it("defaults H8 formulation to anti-locking B-bar and allows toggling to standard", () => {
+    const store = useStudyBuilderStore.getState();
+    expect(store.h8Formulation).toBe("b_bar");
+    store.setH8Formulation("standard");
+    expect(useStudyBuilderStore.getState().h8Formulation).toBe("standard");
+    store.setH8Formulation("b_bar");
+    expect(useStudyBuilderStore.getState().h8Formulation).toBe("b_bar");
   });
 });

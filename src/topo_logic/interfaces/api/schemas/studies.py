@@ -28,10 +28,14 @@ from topo_logic.domain.exceptions import DomainValidationError, ResourceNotFound
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.materials import MATERIAL_PRESETS_MM, InfillPattern, IsotropicMaterial
 from topo_logic.domain.results import (
+    DiagnosticSeverity,
     EquilibriumCheck,
     FemResultSummary,
     FieldStats,
     LoadCaseFemSummary,
+    PreFlightCheckItem,
+    PreFlightReport,
+    SolverTelemetry,
     TopOptIterationEvent,
     TopOptResultSummary,
     WeightSavingsMetrics,
@@ -40,6 +44,7 @@ from topo_logic.domain.study import (
     BandAxis,
     FemStudyConfig,
     FilterKind,
+    H8Formulation,
     OptimizerKind,
     SectionBandConfig,
     SolverKind,
@@ -284,6 +289,7 @@ class FemStudyCreateRequest(BaseModel):
     solver_kind: SolverKind = SolverKind.AUTO
     section_band: SectionBandSchema | None = None
     soft_springs: bool = False
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
 
     def to_domain(self) -> FemStudyConfig:
         return FemStudyConfig(
@@ -296,6 +302,7 @@ class FemStudyCreateRequest(BaseModel):
             solver_kind=self.solver_kind,
             section_band=self.section_band.to_domain() if self.section_band is not None else None,
             soft_springs=self.soft_springs,
+            h8_formulation=self.h8_formulation,
         )
 
 
@@ -353,10 +360,91 @@ class LoadCaseFemSummaryResponse(BaseModel):
         )
 
 
+class SolverTelemetryResponse(BaseModel):
+    solver_used: str
+    element_type: str
+    h8_formulation: str
+    total_dofs: int
+    free_dofs: int
+    iterations: int
+    relative_residual: float
+    condition_estimate: float
+    solve_time_ms: float
+    engine_version: str
+
+    @classmethod
+    def from_domain(cls, tel: SolverTelemetry) -> SolverTelemetryResponse:
+        return cls(
+            solver_used=tel.solver_used,
+            element_type=tel.element_type,
+            h8_formulation=tel.h8_formulation,
+            total_dofs=tel.total_dofs,
+            free_dofs=tel.free_dofs,
+            iterations=tel.iterations,
+            relative_residual=tel.relative_residual,
+            condition_estimate=tel.condition_estimate,
+            solve_time_ms=tel.solve_time_ms,
+            engine_version=tel.engine_version,
+        )
+
+
+class PreFlightCheckItemResponse(BaseModel):
+    code: str
+    severity: DiagnosticSeverity
+    title: str
+    message: str
+
+    @classmethod
+    def from_domain(cls, item: PreFlightCheckItem) -> PreFlightCheckItemResponse:
+        return cls(
+            code=item.code,
+            severity=item.severity,
+            title=item.title,
+            message=item.message,
+        )
+
+
+class PreFlightReportResponse(BaseModel):
+    is_ready: bool
+    element_type: str
+    node_count: int
+    element_count: int
+    total_dofs: int
+    free_dofs: int
+    fixed_dofs: int
+    connected_components: int
+    unrestrained_rigid_modes: int
+    min_scaled_jacobian: float
+    max_aspect_ratio: float
+    estimated_memory_mb: float
+    recommended_solver: str
+    checks: list[PreFlightCheckItemResponse]
+
+    @classmethod
+    def from_domain(cls, report: PreFlightReport) -> PreFlightReportResponse:
+        return cls(
+            is_ready=report.is_ready,
+            element_type=report.element_type,
+            node_count=report.node_count,
+            element_count=report.element_count,
+            total_dofs=report.total_dofs,
+            free_dofs=report.free_dofs,
+            fixed_dofs=report.fixed_dofs,
+            connected_components=report.connected_components,
+            unrestrained_rigid_modes=report.unrestrained_rigid_modes,
+            min_scaled_jacobian=report.min_scaled_jacobian,
+            max_aspect_ratio=report.max_aspect_ratio,
+            estimated_memory_mb=report.estimated_memory_mb,
+            recommended_solver=report.recommended_solver,
+            checks=[PreFlightCheckItemResponse.from_domain(c) for c in report.checks],
+        )
+
+
 class FemResultSummaryResponse(BaseModel):
     job_id: str
     mesh_id: str | None = None
     load_case_results: list[LoadCaseFemSummaryResponse]
+    telemetry: SolverTelemetryResponse | None = None
 
     @classmethod
     def from_domain(cls, summary: FemResultSummary) -> FemResultSummaryResponse:
@@ -366,6 +454,11 @@ class FemResultSummaryResponse(BaseModel):
             load_case_results=[
                 LoadCaseFemSummaryResponse.from_domain(item) for item in summary.load_case_results
             ],
+            telemetry=(
+                SolverTelemetryResponse.from_domain(summary.telemetry)
+                if summary.telemetry is not None
+                else None
+            ),
         )
 
 

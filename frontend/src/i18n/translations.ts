@@ -252,6 +252,19 @@ export const TRANSLATIONS = {
       "La fuerza supera el límite del material (SF < 1). En impresión 3D podés corregirlo subiendo el relleno, aumentando las paredes FDM, usando un material más resistente o engrosando la pieza.",
     helpEquilibrium:
       "Comprueba que las reacciones en los apoyos fijos equilibren exactamente las fuerzas aplicadas (tercera ley de Newton). Si aparece en verde, el cálculo es numéricamente consistente.",
+    preflightBtn: "Diagnóstico Pre-Flight",
+    preflightTitle: "Diagnóstico Pre-Flight del Modelo",
+    preflightReady: "Listo para resolver",
+    preflightWarnings: "Listo con advertencias",
+    preflightBlocked: "Bloqueado: revisar errores",
+    helpPreflight:
+      "Audita antes de calcular la calidad de malla (Jacobiano y relación de aspecto), la escala de unidades, los modos de cuerpo rígido reales (por SVD) y la memoria estimada.",
+    solverTelemetryTitle: "Telemetría del Solver",
+    helpSolverTelemetry:
+      "Muestra el método exacto utilizado, formulación de elemento, iteraciones, residuo relativo, estimación de condicionamiento, tiempo de resolución y versión del motor.",
+    h8FormulationLabel: "Formulación H8",
+    helpH8Formulation:
+      "B-bar (recomendado) evita el bloqueo volumétrico y mejora la precisión en flexión y materiales cuasi-incompresibles (ν > 0.45) frente a H8 estándar.",
   },
   en: {
     appName: "Topo_Logic",
@@ -503,6 +516,19 @@ export const TRANSLATIONS = {
       "Load exceeds the effective material limit (SF < 1). For 3D prints, increase infill %, add thicker perimeter walls, pick a stronger polymer/metal, or thicken the part.",
     helpEquilibrium:
       "Checks that reaction forces at fixed supports exactly balance applied external loads (Newton's 3rd law). Green confirms a numerically consistent solve.",
+    preflightBtn: "Pre-Flight Check",
+    preflightTitle: "Model Pre-Flight Diagnostics",
+    preflightReady: "Ready to solve",
+    preflightWarnings: "Ready with warnings",
+    preflightBlocked: "Blocked: fix errors",
+    helpPreflight:
+      "Audits mesh quality (Scaled Jacobian & aspect ratio), unit scale, exact rigid-body mechanisms (via SVD), and estimated RAM before solving.",
+    solverTelemetryTitle: "Solver Telemetry",
+    helpSolverTelemetry:
+      "Reports exact linear solver, element formulation, iteration count, relative residual, condition estimate, solve duration, and engine version.",
+    h8FormulationLabel: "H8 Formulation",
+    helpH8Formulation:
+      "B-bar (recommended) prevents volumetric locking and improves bending accuracy for near-incompressible materials (ν > 0.45) over standard H8.",
   },
 } as const;
 

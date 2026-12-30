@@ -13,10 +13,12 @@ from topo_logic.domain.materials import IsotropicMaterial
 from topo_logic.domain.results import EquilibriumCheck, FieldStats
 from topo_logic.domain.units import UnitSystem
 from topo_logic.infrastructure.fem.elasticity import (
+    _assemble_b_from_dnds,
     c3d4_batch_b_and_vol,
     c3d10_gauss_batches,
     h8_b_matrix_at_center,
     h8_general_stiffness_and_center_b,
+    hex20_ref_derivatives,
     isotropic_constitutive_matrix,
 )
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
@@ -86,6 +88,44 @@ def recover_nodal_stresses(
             node_ids = mesh.elements[:, local_node]
             np.add.at(nodal_stress_acc, node_ids, weighted)
             np.add.at(nodal_vol_acc, node_ids, vols)
+    elif mesh.element_type is ElementType.HEX20:
+        gp = 1.0 / np.sqrt(3.0)
+        if mesh.voxel_pitch is not None:
+            hx, hy, hz = mesh.voxel_pitch
+            det_j = (hx * hy * hz) / 8.0
+            scale_vec = np.array([[2.0 / hx], [2.0 / hy], [2.0 / hz]], dtype=np.float64)
+            weighted = np.zeros((n_elem, 6), dtype=np.float64)
+            elem_vol = hx * hy * hz
+            for xi in (-gp, gp):
+                for eta in (-gp, gp):
+                    for zeta in (-gp, gp):
+                        b_mat = _assemble_b_from_dnds(
+                            hex20_ref_derivatives(xi, eta, zeta) * scale_vec
+                        )
+                        db = d_matrix @ b_mat
+                        weighted += (u_elem @ db.T) * det_j
+            for local_node in range(20):
+                node_ids = mesh.elements[:, local_node]
+                np.add.at(nodal_stress_acc, node_ids, weighted)
+                np.add.at(nodal_vol_acc, node_ids, elem_vol)
+        else:
+            for e_idx in range(n_elem):
+                elem_nodes = mesh.elements[e_idx]
+                coords = mesh.nodes[elem_nodes]
+                ue = u_elem[e_idx]
+                sig_acc = np.zeros(6, dtype=np.float64)
+                vol_acc = 0.0
+                for xi in (-gp, gp):
+                    for eta in (-gp, gp):
+                        for zeta in (-gp, gp):
+                            dn_ref = hex20_ref_derivatives(xi, eta, zeta)
+                            jac = dn_ref @ coords
+                            det_j = float(np.linalg.det(jac))
+                            b_mat = _assemble_b_from_dnds(np.linalg.solve(jac, dn_ref))
+                            sig_acc += (d_matrix @ (b_mat @ ue)) * det_j
+                            vol_acc += det_j
+                nodal_stress_acc[elem_nodes] += sig_acc
+                nodal_vol_acc[elem_nodes] += vol_acc
     else:
         for e_idx in range(n_elem):
             elem_nodes = mesh.elements[e_idx]
