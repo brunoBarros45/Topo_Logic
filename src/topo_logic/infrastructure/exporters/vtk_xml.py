@@ -75,6 +75,38 @@ def export_mesh_surface_vtp(mesh: VolumeMeshData) -> bytes:
     )
 
 
+def export_mesh_quality_vtp(
+    mesh: VolumeMeshData,
+    nodal_quality: dict[str, NDArray[np.float32]],
+) -> bytes:
+    """Export exterior boundary surface with projected mesh quality metrics as .vtp."""
+    used_nodes, _remap, surf_tris = _compact_surface_triangles(mesh)
+    points_f32 = np.ascontiguousarray(mesh.nodes[used_nodes], dtype="<f4")
+    connectivity = np.ascontiguousarray(surf_tris.ravel(), dtype="<i4")
+    offsets = np.arange(3, 3 * len(surf_tris) + 1, 3, dtype="<i4")
+
+    point_arrays: list[tuple[str, NDArray[np.generic], int]] = [
+        ("original_node_id", np.ascontiguousarray(used_nodes, dtype="<i4"), 1),
+    ]
+    for name in ("scaled_jacobian", "aspect_ratio", "element_size"):
+        if name not in nodal_quality:
+            continue
+        arr = np.asarray(nodal_quality[name], dtype="<f4")
+        sliced = np.ascontiguousarray(arr[used_nodes], dtype="<f4")
+        point_arrays.append((name, sliced, 1))
+
+    return _build_vtp_bytes(
+        points=points_f32,
+        connectivity=connectivity,
+        offsets=offsets,
+        n_verts=len(used_nodes),
+        n_polys=len(surf_tris),
+        point_arrays=point_arrays,
+        cell_arrays=[],
+        default_scalars="scaled_jacobian" if "scaled_jacobian" in nodal_quality else "",
+    )
+
+
 def export_fem_surface_vtp(
     mesh: VolumeMeshData,
     fields: dict[str, NDArray[np.float32]],

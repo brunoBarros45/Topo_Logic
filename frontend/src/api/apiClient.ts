@@ -6,8 +6,13 @@ import type {
   GeometryAssetResponse,
   HealthResponse,
   JobResponse,
+  LocalRefinementZonePayload,
   MaterialPreset,
+  MeshConvergenceReportResponse,
+  MeshConvergenceRequest,
+  MeshEstimateResponse,
   MeshQuality,
+  MeshQualityReportResponse,
   PreFlightReportResponse,
   ProjectResponse,
   TopOptHistoryResponse,
@@ -112,6 +117,7 @@ export const apiClient = {
     elementType: ElementType;
     targetElementSize?: number | null;
     quality?: MeshQuality | null;
+    refinementZones?: LocalRefinementZonePayload[];
   }) => {
     const payload: Record<string, unknown> = {
       geometry_id: params.geometryId,
@@ -123,12 +129,41 @@ export const apiClient = {
     if (params.quality != null) {
       payload.quality = params.quality;
     }
+    if (params.refinementZones && params.refinementZones.length > 0) {
+      payload.refinement_zones = params.refinementZones;
+    }
     return fetchJson<VolumeMeshResponse>(`/api/v1/projects/${params.projectId}/meshes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
   },
+
+  fetchMeshEstimate: (
+    projectId: string,
+    geometryId: string,
+    elementType: ElementType,
+    quality: MeshQuality,
+  ) =>
+    fetchJson<MeshEstimateResponse>(
+      `/api/v1/projects/${projectId}/geometries/${geometryId}/mesh-estimate?element_type=${encodeURIComponent(elementType)}&quality=${encodeURIComponent(quality)}`,
+    ),
+
+  fetchMeshQuality: (meshId: string) =>
+    fetchJson<MeshQualityReportResponse>(`/api/v1/meshes/${meshId}/quality`),
+
+  fetchMeshQualityVtp: (meshId: string) =>
+    fetchBinary(`/api/v1/meshes/${meshId}/quality.vtp`),
+
+  runMeshConvergence: (projectId: string, body: MeshConvergenceRequest) =>
+    fetchJson<MeshConvergenceReportResponse>(
+      `/api/v1/projects/${projectId}/studies/fem/convergence`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
 
   fetchMeshSurfaceGlb: (meshId: string) =>
     fetchBinary(`/api/v1/meshes/${meshId}/surface.glb`),

@@ -8,6 +8,7 @@ from typing import Protocol
 from topo_logic.domain.geometry import (
     ElementType,
     GeometryFormat,
+    LocalRefinementZone,
     MeshDiagnostics,
     RepairReport,
     VolumeMeshSummary,
@@ -74,6 +75,7 @@ class VolumetricMesherPort(Protocol):
         geometry_id: str,
         element_type: ElementType,
         target_element_size: float,
+        refinement_zones: tuple[LocalRefinementZone, ...] = (),
     ) -> tuple[VolumeMeshSummary, bytes]:
         """Generate a validated volume mesh and return summary metadata + serialized payload."""
         ...

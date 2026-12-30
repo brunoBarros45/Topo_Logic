@@ -135,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.3a0",
+              version: "0.6.4a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
@@ -441,5 +441,15 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(useStudyBuilderStore.getState().h8Formulation).toBe("standard");
     store.setH8Formulation("b_bar");
     expect(useStudyBuilderStore.getState().h8Formulation).toBe("b_bar");
+  });
+
+  it("toggles 3D mesh quality map metric and resets overlay on geometry switch", () => {
+    const ws = useWorkspaceStore.getState();
+    ws.setMeshQualityMapActive(true);
+    ws.setMeshQualityMetric("aspect_ratio");
+    expect(useWorkspaceStore.getState().meshQualityMapActive).toBe(true);
+    expect(useWorkspaceStore.getState().meshQualityMetric).toBe("aspect_ratio");
+    ws.setActiveGeometryId("geom-next");
+    expect(useWorkspaceStore.getState().meshQualityMapActive).toBe(false);
   });
 });

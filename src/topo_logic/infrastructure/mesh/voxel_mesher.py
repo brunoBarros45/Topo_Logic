@@ -15,7 +15,7 @@ from topo_logic.domain.exceptions import (
     InvalidGeometryError,
     NonWatertightMeshError,
 )
-from topo_logic.domain.geometry import ElementType, VolumeMeshSummary
+from topo_logic.domain.geometry import ElementType, LocalRefinementZone, VolumeMeshSummary
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData, serialize_volume_mesh
 
 
@@ -36,7 +36,9 @@ class VoxelH8Mesher:
         geometry_id: str,
         element_type: ElementType,
         target_element_size: float,
+        refinement_zones: tuple[LocalRefinementZone, ...] = (),
     ) -> tuple[VolumeMeshSummary, bytes]:
+        del refinement_zones  # Structured voxel grids remain uniform across the domain.
         if element_type not in self._SUPPORTED:
             raise DomainValidationError(
                 f"VoxelH8Mesher only supports H8/HEX20 elements, got '{element_type.value}'."

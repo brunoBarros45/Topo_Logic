@@ -32,6 +32,7 @@ export interface VtkResultsViewportProps {
   axisConvention?: AxisConvention;
   unitLabel: string;
   statusLabel?: string | null;
+  overrideScalarField?: string | null;
 }
 
 interface VtkRuntime {
@@ -94,6 +95,7 @@ export function VtkResultsViewport({
   axisConvention = "Z_up",
   unitLabel,
   statusLabel,
+  overrideScalarField = null,
 }: VtkResultsViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeRef = useRef<VtkRuntime | null>(null);
@@ -325,9 +327,10 @@ export function VtkResultsViewport({
       rt.warpedPoints.modified();
 
       const pd = rt.warpedPoly.getPointData();
+      const requestedField = overrideScalarField ?? scalarField;
       const chosen =
-        resource.fieldNames.includes(scalarField)
-          ? scalarField
+        resource.fieldNames.includes(requestedField)
+          ? requestedField
           : resource.fieldNames[0] ?? "von_mises";
       pd.setActiveScalars(chosen);
 
@@ -436,6 +439,7 @@ export function VtkResultsViewport({
     axisConvention,
     lengthUnit,
     scalarField,
+    overrideScalarField,
     colormap,
     autoRange,
     manualMin,

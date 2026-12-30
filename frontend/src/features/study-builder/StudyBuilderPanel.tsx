@@ -6,10 +6,12 @@ import {
   useGeometriesQuery,
   useJobsQuery,
   useMaterialsQuery,
+  useMeshConvergenceMutation,
   useMeshesQuery,
   useSubmitFemMutation,
   useSubmitTopOptMutation,
 } from "@/api/queries";
+import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
 import type {
   DesignZoneType,
   FilterKind,
@@ -59,6 +61,7 @@ export function StudyBuilderPanel() {
   const meshesQuery = useMeshesQuery(activeProjectId);
   const jobsQuery = useJobsQuery(activeProjectId);
 
+  const convergenceMutation = useMeshConvergenceMutation(activeProjectId);
   const femMutation = useSubmitFemMutation(activeProjectId);
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
   const cancelMutation = useCancelJobMutation(activeProjectId);
@@ -709,6 +712,92 @@ export function StudyBuilderPanel() {
       {activeError && (
         <div role="alert" className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[11px] text-red-400">
           {activeError.message}
+        </div>
+      )}
+
+      {s.studyMode === "static_fem" && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="flex-1 text-xs"
+              disabled={
+                !activeMesh ||
+                !activeGeometryId ||
+                (s.supports.length === 0 &&
+                  !(s.bandSection.enabled && s.bandSection.fixLowerCap) &&
+                  !s.softSprings) ||
+                s.loadCases.every((lc) => lc.loads.length === 0) ||
+                convergenceMutation.isPending
+              }
+              onClick={() => {
+                if (!activeMesh || !activeGeometryId) return;
+                const matchedMat =
+                  (materialsQuery.data ?? []).find((m) => m.id === s.materialPresetId) ?? null;
+                const infillEst =
+                  activeGeometry && matchedMat
+                    ? computeInfillEstimate({
+                        volume: activeGeometry.diagnostics.volume,
+                        surfaceArea: activeGeometry.diagnostics.surface_area,
+                        unitSystem: s.unitSystem,
+                        densityKgM3: matchedMat.density_kg_m3,
+                        youngsModulus: matchedMat.youngs_modulus,
+                        yieldStrength: matchedMat.yield_strength,
+                        infillPercent: s.infillPercent,
+                        shellThicknessMm: s.shellThicknessMm,
+                        pattern: s.infillPattern,
+                      })
+                    : null;
+                void convergenceMutation.mutateAsync({
+                  geometry_id: activeGeometryId,
+                  unit_system: s.unitSystem,
+                  material: {
+                    preset_id: s.materialPresetId,
+                    relative_density: s.infillPercent / 100,
+                    shell_fraction: infillEst?.shellFraction ?? 0,
+                    infill_pattern: s.infillPattern,
+                  },
+                  regions: s.regions.map(({ id, name, selector }) => ({
+                    id,
+                    name,
+                    selector,
+                  })),
+                  supports: s.supports,
+                  load_cases: s.loadCases,
+                  element_type: activeMesh.element_type,
+                  solver_kind: s.solverKind,
+                  h8_formulation: s.h8Formulation,
+                  section_band: compileSectionBand(
+                    s.bandSection,
+                    activeGeometry?.diagnostics.bounds ?? null,
+                  ),
+                  soft_springs: s.softSprings,
+                  qualities: ["coarse", "medium", "fine"],
+                });
+              }}
+              data-testid="study-convergence-btn"
+            >
+              <span>
+                {convergenceMutation.isPending
+                  ? t("convergenceRunning")
+                  : t("convergenceBtn")}
+              </span>
+            </Button>
+            <HelpTip topic={t("convergenceBtn")} text={t("helpConvergence")} />
+          </div>
+          {convergenceMutation.isError && (
+            <div
+              role="alert"
+              className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] text-red-400"
+            >
+              {convergenceMutation.error.message}
+            </div>
+          )}
+          {convergenceMutation.data && (
+            <MeshConvergencePanel report={convergenceMutation.data} />
+          )}
         </div>
       )}
 

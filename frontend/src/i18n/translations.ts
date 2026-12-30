@@ -265,6 +265,28 @@ export const TRANSLATIONS = {
     h8FormulationLabel: "Formulación H8",
     helpH8Formulation:
       "B-bar (recomendado) evita el bloqueo volumétrico y mejora la precisión en flexión y materiales cuasi-incompresibles (ν > 0.45) frente a H8 estándar.",
+    meshEstimateLabel: "Tamaño est.",
+    meshQualityTitle: "Calidad de malla",
+    meshQualityMapBtn: "Mapa de Calidad 3D",
+    meshQualityMapClose: "Cerrar mapa",
+    meshQualityPoorLabel: "Elementos pobres",
+    metricScaledJacobian: "Scaled Jacobian",
+    metricAspectRatio: "Aspect Ratio",
+    metricElementSize: "Tamaño elem.",
+    helpMeshQualityMap:
+      "Colorea la superficie 3D según la calidad geométrica de los elementos (Jacobiano escalado, relación de aspecto o tamaño) antes de resolver el FEM.",
+    localRefinementTitle: "Refinamiento local (Gmsh)",
+    helpLocalRefinement:
+      "Agrega campos Distance/Threshold en Gmsh para reducir el tamaño de elemento en zonas de interés (esfera, región de cara o curvatura). Las mallas H8/HEX20 son uniformes.",
+    addRefinementCurvature: "+ Curvatura (agujeros/filetes)",
+    addRefinementSphere: "+ Esfera de interés",
+    addRefinementFace: "+ Región de cara",
+    convergenceBtn: "Estudio de Convergencia",
+    convergenceTitle: "Estudio de Convergencia de Malla",
+    convergenceRunning: "Calculando niveles...",
+    convergenceSingularity: "Posible singularidad de tensiones detectada",
+    helpConvergence:
+      "Ejecuta automáticamente FEM en 3 niveles (Baja → Media → Alta) para medir cuánto cambian el desplazamiento, la energía de deformación y la tensión máxima.",
   },
   en: {
     appName: "Topo_Logic",
@@ -529,6 +551,28 @@ export const TRANSLATIONS = {
     h8FormulationLabel: "H8 Formulation",
     helpH8Formulation:
       "B-bar (recommended) prevents volumetric locking and improves bending accuracy for near-incompressible materials (ν > 0.45) over standard H8.",
+    meshEstimateLabel: "Est. size",
+    meshQualityTitle: "Mesh quality",
+    meshQualityMapBtn: "3D Quality Map",
+    meshQualityMapClose: "Close map",
+    meshQualityPoorLabel: "Poor elements",
+    metricScaledJacobian: "Scaled Jacobian",
+    metricAspectRatio: "Aspect Ratio",
+    metricElementSize: "Element size",
+    helpMeshQualityMap:
+      "Colors the 3D exterior surface by element geometric quality (Scaled Jacobian, aspect ratio, or element size) before solving FEM.",
+    localRefinementTitle: "Local refinement (Gmsh)",
+    helpLocalRefinement:
+      "Adds Gmsh Distance/Threshold fields to shrink element size around regions of interest (sphere, face region, or curvature). Voxel H8/HEX20 grids remain uniform.",
+    addRefinementCurvature: "+ Curvature (holes/fillets)",
+    addRefinementSphere: "+ Sphere of interest",
+    addRefinementFace: "+ Face region",
+    convergenceBtn: "Convergence Study",
+    convergenceTitle: "Mesh Convergence Study",
+    convergenceRunning: "Solving levels...",
+    convergenceSingularity: "Suspected stress singularity detected",
+    helpConvergence:
+      "Automatically solves FEM across 3 mesh tiers (Coarse → Medium → Fine) to track displacement, strain energy, and peak stress relative changes.",
   },
 } as const;
 

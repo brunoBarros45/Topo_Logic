@@ -12,11 +12,11 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.6.3a0",
+      "version": "0.6.4a0",
       "execution_mode": "local_first",
       "supported_formats": ["obj", "ply", "step", "stl"],
       "gmsh_available": true,
-      "supported_elements": ["H8", "C3D4", "C3D10"]
+      "supported_elements": ["H8", "HEX20", "C3D4", "C3D10"]
     }
     ```
   - Uso clave: tanto el Frontend Web como el Add-In de Fusion 360 consultan este endpoint al arrancar para verificar conectividad y qué formatos 3D acepta el servidor.
@@ -50,6 +50,10 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
 - `GET /api/v1/meshes/{mesh_id}/surface` (`200 OK`) — Devuelve vértices `nodes` y triángulos exteriores `surface_triangles` indexados 1:1 a los nodos volumétricos.
 - `GET /api/v1/meshes/{mesh_id}/surface.glb` (`200 OK`, `model/gltf-binary`) — Superficie exterior en glTF 2.0 binario preservando índices de vértice.
 - `GET /api/v1/meshes/{mesh_id}/surface.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior en `VTK XML PolyData` comprimido con `zlib`.
+- `GET /api/v1/projects/{project_id}/geometries/{geometry_id}/mesh-estimate?element_type=H8|HEX20|C3D4|C3D10&quality=coarse|medium|fine|ultra` (`200 OK`) — Estima el tamaño objetivo (`estimated_element_size`) y cantidad aproximada de elementos antes de mallar.
+- `GET /api/v1/meshes/{mesh_id}/quality` (`200 OK`) — Devuelve `MeshQualityReportResponse` (`scaled_jacobian`, `aspect_ratio`, `element_size`, percentiles `p05`/`p95`, histogramas y conteo/porcentaje de elementos pobres).
+- `GET /api/v1/meshes/{mesh_id}/quality.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior con métricas nodales proyectadas (`scaled_jacobian`, `aspect_ratio`, `element_size`) para el Mapa de Calidad 3D en `VTK.js`.
+- `POST /api/v1/projects/{project_id}/studies/fem/convergence` (`200 OK`) — Ejecuta un estudio de convergencia de malla secuencial (`coarse` → `medium` → `fine`) devolviendo errores relativos y detección de posible singularidad de tensiones.
 
 ### 1.6. Estudios FEM Estáticos Multi-Loadcase, Campos `Float32` y Exportación `.vtp`/`.vtu` (Fases 2, 4 y 4.5)
 - `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias), `regions` (`plane`, `bounding_box`, `triangle_set`, `surface_patch`, `cad_face_tag`), `supports` y `load_cases[]` (`force`, `pressure`, `torque`).

@@ -12,6 +12,7 @@ from topo_logic.application.use_cases import (
     IngestGeometryUseCase,
     JobService,
     ProjectService,
+    RunMeshConvergenceUseCase,
     RunStaticFemUseCase,
     RunTopOptUseCase,
 )
@@ -53,6 +54,7 @@ class AppContainer:
     project_service: ProjectService
     ingest_geometry: IngestGeometryUseCase
     generate_mesh: GenerateMeshUseCase
+    run_mesh_convergence: RunMeshConvergenceUseCase
     run_static_fem: RunStaticFemUseCase
     run_topopt: RunTopOptUseCase
     job_service: JobService
@@ -97,6 +99,12 @@ def build_container(settings: AppSettings) -> AppContainer:
         artifact_storage=storage,
         mesher=mesher,
     )
+    run_mesh_convergence = RunMeshConvergenceUseCase(
+        generate_mesh=generate_mesh,
+        geometry_repo=geometry_repo,
+        artifact_storage=storage,
+        fem_solver=fem_solver,
+    )
     job_service = JobService(
         project_repo=project_repo,
         job_repo=job_repo,
@@ -132,6 +140,7 @@ def build_container(settings: AppSettings) -> AppContainer:
         project_service=project_service,
         ingest_geometry=ingest_geometry,
         generate_mesh=generate_mesh,
+        run_mesh_convergence=run_mesh_convergence,
         run_static_fem=run_static_fem,
         run_topopt=run_topopt,
         job_service=job_service,
@@ -166,6 +175,10 @@ def get_ingest_geometry_use_case(request: Request) -> IngestGeometryUseCase:
 
 def get_generate_mesh_use_case(request: Request) -> GenerateMeshUseCase:
     return get_container(request).generate_mesh
+
+
+def get_run_mesh_convergence_use_case(request: Request) -> RunMeshConvergenceUseCase:
+    return get_container(request).run_mesh_convergence
 
 
 def get_run_static_fem_use_case(request: Request) -> RunStaticFemUseCase:

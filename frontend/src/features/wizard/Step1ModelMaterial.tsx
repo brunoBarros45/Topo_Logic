@@ -7,8 +7,10 @@ import {
   useHealthQuery,
   useMaterialsQuery,
   useMeshesQuery,
+  useMeshEstimateQuery,
   useUploadGeometryMutation,
 } from "@/api/queries";
+import { MeshQualityCard } from "@/features/meshing/MeshQualityCard";
 import type { ElementType, InfillPattern, MeshQuality, UnitSystem } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,6 +74,12 @@ export function Step1ModelMaterial() {
   const meshToggleId = useId();
 
   const preferredElement: ElementType = healthQuery.data?.gmsh_available ? "C3D10" : "H8";
+  const meshEstimateQuery = useMeshEstimateQuery(
+    activeProjectId,
+    activeGeometryId,
+    preferredElement,
+    meshQuality,
+  );
 
   const geometries = useMemo(() => geometriesQuery.data ?? [], [geometriesQuery.data]);
   const activeGeometry = geometries.find((g) => g.id === activeGeometryId) ?? null;
@@ -328,6 +336,19 @@ export function Step1ModelMaterial() {
           ))}
         </div>
 
+        {meshEstimateQuery.data && (
+          <div className="flex items-center justify-between text-[10px] font-mono-tech text-[var(--text-muted)]">
+            <span>
+              {t("meshEstimateLabel")}: ≈{" "}
+              {meshEstimateQuery.data.estimated_element_size.toPrecision(3)}{" "}
+              {meshEstimateQuery.data.length_unit}
+            </span>
+            <span>
+              ≈ {meshEstimateQuery.data.estimated_element_count.toLocaleString()} elems
+            </span>
+          </div>
+        )}
+
         {activeMesh && (
           <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 text-[11px] space-y-1.5">
             <div className="flex items-center justify-between font-mono-tech">
@@ -355,6 +376,8 @@ export function Step1ModelMaterial() {
             </div>
           </div>
         )}
+
+        {activeMesh && <MeshQualityCard meshId={activeMesh.id} compact />}
       </Card>
 
       {/* 3. Material Cards */}

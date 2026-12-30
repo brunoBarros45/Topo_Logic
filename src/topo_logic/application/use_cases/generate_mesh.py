@@ -19,10 +19,12 @@ from topo_logic.domain.exceptions import (
 )
 from topo_logic.domain.geometry import (
     ElementType,
+    LocalRefinementZone,
     MeshQuality,
     VolumeMeshSummary,
     recommend_element_size,
 )
+from topo_logic.domain.units import UnitSystem
 
 
 class GenerateMeshUseCase:
@@ -47,6 +49,34 @@ class GenerateMeshUseCase:
         """Return element formulations supported by the configured volumetric mesher."""
         return self._mesher.supported_elements()
 
+    def estimate_mesh(
+        self,
+        *,
+        project_id: str,
+        geometry_id: str,
+        element_type: ElementType = ElementType.H8,
+        quality: MeshQuality = MeshQuality.MEDIUM,
+    ) -> tuple[float, int, str]:
+        """Estimate target element size, approximate element count, and length unit."""
+        if self._project_repo.get(project_id) is None:
+            raise ResourceNotFoundError(
+                f"Project '{project_id}' was not found.",
+                details={"project_id": project_id},
+            )
+        geometry = self._geometry_repo.get(geometry_id)
+        if geometry is None or geometry.project_id != project_id:
+            raise ResourceNotFoundError(
+                f"Geometry '{geometry_id}' was not found in project '{project_id}'.",
+                details={"project_id": project_id, "geometry_id": geometry_id},
+            )
+        h = recommend_element_size(geometry.diagnostics, element_type, quality)
+        vol = max(geometry.diagnostics.volume, 1e-30)
+        h3 = max(h**3, 1e-30)
+        factor = 1.0 if element_type in (ElementType.H8, ElementType.HEX20) else 8.5
+        est_elements = max(1, round(factor * vol / h3))
+        unit = "mm" if geometry.unit_system is UnitSystem.MM_N_MPA else "m"
+        return h, est_elements, unit
+
     def execute(
         self,
         *,
@@ -55,6 +85,7 @@ class GenerateMeshUseCase:
         element_type: ElementType = ElementType.H8,
         target_element_size: float | None = None,
         quality: MeshQuality | None = None,
+        refinement_zones: tuple[LocalRefinementZone, ...] = (),
     ) -> VolumeMeshSummary:
         """Generate a volumetric mesh from a stored watertight STL geometry."""
         if self._project_repo.get(project_id) is None:
@@ -107,6 +138,7 @@ class GenerateMeshUseCase:
             geometry_id=geometry_id,
             element_type=element_type,
             target_element_size=resolved_size,
+            refinement_zones=refinement_zones,
         )
 
         artifact_key = f"projects/{project_id}/meshes/{raw_summary.id}/mesh.npz"

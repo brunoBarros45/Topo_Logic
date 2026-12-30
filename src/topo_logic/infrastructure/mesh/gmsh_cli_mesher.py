@@ -17,7 +17,12 @@ from numpy.typing import NDArray
 
 from topo_logic.application.ports.geometry import VolumetricMesherPort
 from topo_logic.domain.exceptions import DomainValidationError, InvalidGeometryError
-from topo_logic.domain.geometry import ElementType, VolumeMeshSummary
+from topo_logic.domain.geometry import (
+    ElementType,
+    LocalRefinementZone,
+    RefinementZoneKind,
+    VolumeMeshSummary,
+)
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData, serialize_volume_mesh
 
 
@@ -68,6 +73,97 @@ def discover_gmsh_executable(preferred: str = "gmsh") -> str | None:
     return None
 
 
+def _build_gmsh_refinement_lines(
+    refinement_zones: tuple[LocalRefinementZone, ...],
+    global_size: float,
+) -> tuple[list[str], float, bool]:
+    """Emit Gmsh Distance/Threshold/Min background field and curvature directives."""
+    if not refinement_zones:
+        return [], 0.4 * global_size, False
+
+    geo_lines: list[str] = []
+    threshold_ids: list[int] = []
+    pid = 100000
+    fid = 1
+    min_char_len = 0.4 * global_size
+
+    for zone in refinement_zones:
+        min_char_len = min(min_char_len, zone.target_size)
+        if zone.kind is RefinementZoneKind.CURVATURE_FEATURES:
+            segs = max(12, min(24, round(12.0 * global_size / max(zone.target_size, 1e-9))))
+            geo_lines.append(f"Mesh.MeshSizeFromCurvature = {segs};")
+            continue
+
+        if zone.kind is RefinementZoneKind.SPHERE:
+            assert zone.center is not None and zone.radius is not None
+            cx, cy, cz = zone.center
+            dist_min = zone.radius
+            transition = (
+                zone.transition_distance
+                if zone.transition_distance is not None
+                else max(zone.radius, 2.0 * zone.target_size)
+            )
+            geo_lines.append(f"Point({pid}) = {{{cx:.9g}, {cy:.9g}, {cz:.9g}}};")
+            point_ids = [pid]
+            pid += 1
+        else:
+            # FACE_REGION: sample up to 24 evenly distributed points
+            raw_pts = list(zone.sample_points)
+            if not raw_pts and zone.center is not None:
+                raw_pts = [zone.center]
+            if len(raw_pts) > 24:
+                step = (len(raw_pts) - 1) / 23.0
+                chosen = [raw_pts[round(i * step)] for i in range(24)]
+            else:
+                chosen = raw_pts
+            point_ids = []
+            for px, py, pz in chosen:
+                geo_lines.append(f"Point({pid}) = {{{px:.9g}, {py:.9g}, {pz:.9g}}};")
+                point_ids.append(pid)
+                pid += 1
+            dist_min = zone.radius if zone.radius is not None else zone.target_size
+            transition = (
+                zone.transition_distance
+                if zone.transition_distance is not None
+                else 3.0 * zone.target_size
+            )
+
+        dist_max = dist_min + transition
+        pts_csv = ", ".join(str(p) for p in point_ids)
+        dist_fid = fid
+        thr_fid = fid + 1
+        fid += 2
+
+        geo_lines.extend(
+            [
+                f"Field[{dist_fid}] = Distance;",
+                f"Field[{dist_fid}].PointsList = {{{pts_csv}}};",
+                f"Field[{thr_fid}] = Threshold;",
+                f"Field[{thr_fid}].InField = {dist_fid};",
+                f"Field[{thr_fid}].SizeMin = {zone.target_size:.6g};",
+                f"Field[{thr_fid}].SizeMax = {global_size:.6g};",
+                f"Field[{thr_fid}].DistMin = {dist_min:.6g};",
+                f"Field[{thr_fid}].DistMax = {dist_max:.6g};",
+            ]
+        )
+        threshold_ids.append(thr_fid)
+
+    has_bg_field = len(threshold_ids) > 0
+    if has_bg_field:
+        min_fid = fid
+        fields_csv = ", ".join(str(t) for t in threshold_ids)
+        geo_lines.extend(
+            [
+                f"Field[{min_fid}] = Min;",
+                f"Field[{min_fid}].FieldsList = {{{fields_csv}}};",
+                f"Background Field = {min_fid};",
+                "Mesh.MeshSizeExtendFromBoundary = 0;",
+                "Mesh.MeshSizeFromPoints = 0;",
+            ]
+        )
+    return geo_lines, min_char_len, has_bg_field
+
+
 class GmshCliMesher:
     """Invokes an external Gmsh binary via subprocess (never links GPL libgmsh)."""
 
@@ -91,6 +187,7 @@ class GmshCliMesher:
         geometry_id: str,
         element_type: ElementType,
         target_element_size: float,
+        refinement_zones: tuple[LocalRefinementZone, ...] = (),
     ) -> tuple[VolumeMeshSummary, bytes]:
         if element_type not in self._SUPPORTED:
             raise DomainValidationError(
@@ -117,7 +214,10 @@ class GmshCliMesher:
             stl_path.write_bytes(_sanitize_stl_for_gmsh(surface_stl_bytes))
             angle_rad = math.radians(40.0)
             curve_rad = math.radians(180.0)
-            min_len = 0.4 * target_element_size
+            refine_lines, min_len, has_bg_field = _build_gmsh_refinement_lines(
+                refinement_zones, target_element_size
+            )
+            extend_line = [] if has_bg_field else ["Mesh.MeshSizeExtendFromBoundary = 1;"]
             ho_line = ["Mesh.HighOrderOptimize = 1;"] if order == 2 else []
 
             primary_geo = "\n".join(
@@ -127,11 +227,12 @@ class GmshCliMesher:
                     "CreateGeometry;",
                     "Surface Loop(1) = Surface{:};",
                     "Volume(1) = {1};",
+                    *refine_lines,
                     "Mesh.Algorithm = 6;",
                     "Mesh.Algorithm3D = 1;",
                     f"Mesh.CharacteristicLengthMin = {min_len:.6g};",
                     f"Mesh.CharacteristicLengthMax = {target_element_size:.6g};",
-                    "Mesh.MeshSizeExtendFromBoundary = 1;",
+                    *extend_line,
                     f"Mesh.ElementOrder = {order};",
                     "Mesh.Optimize = 1;",
                     "Mesh.OptimizeNetgen = 1;",
@@ -144,9 +245,11 @@ class GmshCliMesher:
                     f'Merge "{stl_path.as_posix()}";',
                     "Surface Loop(1) = Surface{:};",
                     "Volume(1) = {1};",
+                    *refine_lines,
                     "Mesh.Algorithm3D = 1;",
                     f"Mesh.CharacteristicLengthMin = {min_len:.6g};",
                     f"Mesh.CharacteristicLengthMax = {target_element_size:.6g};",
+                    *extend_line,
                     f"Mesh.ElementOrder = {order};",
                     "Mesh.Optimize = 1;",
                     "Mesh.OptimizeNetgen = 1;",
@@ -383,6 +486,7 @@ class CompositeVolumetricMesher:
         geometry_id: str,
         element_type: ElementType,
         target_element_size: float,
+        refinement_zones: tuple[LocalRefinementZone, ...] = (),
     ) -> tuple[VolumeMeshSummary, bytes]:
         mesher = self._by_element.get(element_type)
         if mesher is None:
@@ -396,4 +500,5 @@ class CompositeVolumetricMesher:
             geometry_id=geometry_id,
             element_type=element_type,
             target_element_size=target_element_size,
+            refinement_zones=refinement_zones,
         )

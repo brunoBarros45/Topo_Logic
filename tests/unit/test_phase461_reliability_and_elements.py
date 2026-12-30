@@ -10,6 +10,7 @@ import pytest
 import trimesh
 from fastapi.testclient import TestClient
 
+from topo_logic import __version__
 from topo_logic.domain import (
     BoundaryRegion,
     ElementType,
@@ -381,4 +382,4 @@ def test_preflight_blocks_collinear_mechanism_and_api_returns_telemetry(
     assert fem_sum["telemetry"] is not None
     assert fem_sum["telemetry"]["solver_used"] == "direct_splu"
     assert fem_sum["telemetry"]["h8_formulation"] == "b_bar"
-    assert fem_sum["telemetry"]["engine_version"] == "0.6.3a0"
+    assert fem_sum["telemetry"]["engine_version"] == __version__

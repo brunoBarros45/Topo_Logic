@@ -4,6 +4,13 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.4-alpha] - 2026-12-30 — Phase 4.6.2: Local Mesh Refinement, 3D Quality Map & Convergence Studies
+
+### Added
+- **Local Mesh Refinement Fields (`gmsh_cli_mesher.py`, `MeshingPanel.tsx`)**: Added `LocalRefinementZone` (`sphere`, `face_region`, `curvature_features`) emitting Gmsh `Distance`/`Threshold`/`Min` background fields and `MeshSizeFromCurvature` directives (`Point(100000+)` tag range), plus `GET /api/v1/projects/{id}/geometries/{gid}/mesh-estimate` surfaced in Simple Mode.
+- **3D Mesh Quality Map & Histograms (`diagnostics.py`, `vtk_xml.py`, `MeshQualityCard.tsx`, `ViewportHost.tsx`)**: Added per-element and nodal-projected `scaled_jacobian`, `aspect_ratio`, and `element_size` arrays, `GET /api/v1/meshes/{id}/quality` (percentiles + histograms + poor element count), `GET /api/v1/meshes/{id}/quality.vtp`, and interactive VTK.js 3D quality overlay toggle with Recharts histograms.
+- **1-Click Mesh Convergence Studies (`run_mesh_convergence.py`, `POST /studies/fem/convergence`, `MeshConvergencePanel.tsx`)**: Sequentially solves Coarse → Medium → Fine levels, computes relative displacement/energy/stress changes, plots convergence vs. DOFs in Recharts, and flags suspected mesh-dependent stress singularities.
+
 ## [0.6.3-alpha] - 2026-12-30 — Phase 4.6.1: Numerical Reliability, Pre-Flight Diagnostics, H8 B-bar & HEX20
 
 ### Added

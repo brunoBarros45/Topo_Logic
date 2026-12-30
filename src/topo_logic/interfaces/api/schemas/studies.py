@@ -25,14 +25,16 @@ from topo_logic.domain.boundary import (
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import DomainValidationError, ResourceNotFoundError
-from topo_logic.domain.geometry import ElementType
+from topo_logic.domain.geometry import ElementType, MeshQuality
 from topo_logic.domain.materials import MATERIAL_PRESETS_MM, InfillPattern, IsotropicMaterial
 from topo_logic.domain.results import (
+    ConvergenceLevelResult,
     DiagnosticSeverity,
     EquilibriumCheck,
     FemResultSummary,
     FieldStats,
     LoadCaseFemSummary,
+    MeshConvergenceReport,
     PreFlightCheckItem,
     PreFlightReport,
     SolverTelemetry,
@@ -52,6 +54,7 @@ from topo_logic.domain.study import (
     TopOptStudyConfig,
 )
 from topo_logic.domain.units import UnitSystem
+from topo_logic.interfaces.api.schemas.meshes import LocalRefinementZoneRequest
 
 
 class TriangleSetSelectorSchema(BaseModel):
@@ -617,3 +620,104 @@ class TopOptIterationPointResponse(BaseModel):
 class TopOptHistoryResponse(BaseModel):
     job_id: str
     points: list[TopOptIterationPointResponse]
+
+
+class MeshConvergenceRequest(BaseModel):
+    """Request payload to run a multi-level mesh convergence study."""
+
+    geometry_id: str = Field(min_length=1)
+    unit_system: UnitSystem = UnitSystem.MM_N_MPA
+    material: MaterialInputSchema
+    regions: list[BoundaryRegionSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
+    load_cases: list[LoadCaseSchema] = Field(min_length=1)
+    element_type: ElementType = ElementType.H8
+    solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
+    soft_springs: bool = False
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
+    qualities: list[MeshQuality] = Field(
+        default_factory=lambda: [MeshQuality.COARSE, MeshQuality.MEDIUM, MeshQuality.FINE],
+        min_length=2,
+    )
+    refinement_zones: list[LocalRefinementZoneRequest] = Field(default_factory=list)
+
+    def to_domain(self) -> FemStudyConfig:
+        return FemStudyConfig(
+            geometry_id=self.geometry_id,
+            material=self.material.to_domain(self.unit_system),
+            regions=tuple(r.to_domain() for r in self.regions),
+            supports=tuple(s.to_domain() for s in self.supports),
+            load_cases=tuple(lc.to_domain() for lc in self.load_cases),
+            element_type=self.element_type,
+            solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
+            soft_springs=self.soft_springs,
+            h8_formulation=self.h8_formulation,
+        )
+
+
+class ConvergenceLevelResponse(BaseModel):
+    quality: MeshQuality
+    mesh_id: str
+    element_type: ElementType
+    target_element_size: float
+    node_count: int
+    element_count: int
+    dof_count: int
+    max_displacement: float
+    max_von_mises: float
+    strain_energy: float
+    disp_rel_change_percent: float | None = None
+    stress_rel_change_percent: float | None = None
+    energy_rel_change_percent: float | None = None
+    solve_time_ms: float = 0.0
+
+    @classmethod
+    def from_domain(cls, lvl: ConvergenceLevelResult) -> ConvergenceLevelResponse:
+        return cls(
+            quality=lvl.quality,
+            mesh_id=lvl.mesh_id,
+            element_type=lvl.element_type,
+            target_element_size=lvl.target_element_size,
+            node_count=lvl.node_count,
+            element_count=lvl.element_count,
+            dof_count=lvl.dof_count,
+            max_displacement=lvl.max_displacement,
+            max_von_mises=lvl.max_von_mises,
+            strain_energy=lvl.strain_energy,
+            disp_rel_change_percent=lvl.disp_rel_change_percent,
+            stress_rel_change_percent=lvl.stress_rel_change_percent,
+            energy_rel_change_percent=lvl.energy_rel_change_percent,
+            solve_time_ms=lvl.solve_time_ms,
+        )
+
+
+class MeshConvergenceReportResponse(BaseModel):
+    geometry_id: str
+    element_type: ElementType
+    load_case_id: str
+    displacement_unit: str
+    stress_unit: str
+    levels: list[ConvergenceLevelResponse]
+    displacement_converged: bool
+    energy_converged: bool
+    stress_converged: bool
+    singularity_suspected: bool
+    summary_message: str
+
+    @classmethod
+    def from_domain(cls, report: MeshConvergenceReport) -> MeshConvergenceReportResponse:
+        return cls(
+            geometry_id=report.geometry_id,
+            element_type=report.element_type,
+            load_case_id=report.load_case_id,
+            displacement_unit=report.displacement_unit,
+            stress_unit=report.stress_unit,
+            levels=[ConvergenceLevelResponse.from_domain(lvl) for lvl in report.levels],
+            displacement_converged=report.displacement_converged,
+            energy_converged=report.energy_converged,
+            stress_converged=report.stress_converged,
+            singularity_suspected=report.singularity_suspected,
+            summary_message=report.summary_message,
+        )

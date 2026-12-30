@@ -8,7 +8,12 @@ from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components
 
 from topo_logic.domain.exceptions import DomainValidationError, UnderconstrainedModelError
-from topo_logic.domain.geometry import ElementType
+from topo_logic.domain.geometry import (
+    ElementType,
+    MeshQualityMetricSummary,
+    MeshQualityReport,
+    QualityHistogramBin,
+)
 from topo_logic.domain.results import DiagnosticSeverity, PreFlightCheckItem, PreFlightReport
 from topo_logic.domain.study import FemStudyConfig, H8Formulation
 from topo_logic.domain.units import evaluate_scale_guard
@@ -113,10 +118,12 @@ def detect_rigid_body_mechanisms(
     return int(n_comp), total_free, per_comp_free
 
 
-def compute_mesh_quality_metrics(mesh: VolumeMeshData) -> tuple[float, float]:
-    """Compute (min_scaled_jacobian, max_aspect_ratio) across volumetric elements."""
-    if len(mesh.elements) == 0:
-        return 0.0, 0.0
+def compute_element_quality_arrays(mesh: VolumeMeshData) -> dict[str, NDArray[np.float32]]:
+    """Compute per-element Float32 quality arrays: scaled_jacobian, aspect_ratio, element_size."""
+    n_elem = len(mesh.elements)
+    if n_elem == 0:
+        empty = np.empty(0, dtype=np.float32)
+        return {"scaled_jacobian": empty, "aspect_ratio": empty, "element_size": empty}
 
     if (
         mesh.element_type in (ElementType.H8, ElementType.HEX20)
@@ -125,7 +132,54 @@ def compute_mesh_quality_metrics(mesh: VolumeMeshData) -> tuple[float, float]:
         hx, hy, hz = mesh.voxel_pitch
         lo = max(min(hx, hy, hz), 1e-30)
         hi = max(hx, hy, hz)
-        return 1.0, float(hi / lo)
+        size = float((hx * hy * hz) ** (1.0 / 3.0))
+        return {
+            "scaled_jacobian": np.full(n_elem, 1.0, dtype=np.float32),
+            "aspect_ratio": np.full(n_elem, hi / lo, dtype=np.float32),
+            "element_size": np.full(n_elem, size, dtype=np.float32),
+        }
+
+    if mesh.element_type in (ElementType.H8, ElementType.HEX20):
+        c = mesh.nodes[mesh.elements[:, :8]]
+        edge_pairs = (
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
+        )
+        edge_lens = np.stack(
+            [np.linalg.norm(c[:, j] - c[:, i], axis=1) for i, j in edge_pairs],
+            axis=1,
+        )
+        min_edge = np.maximum(np.min(edge_lens, axis=1), 1e-30)
+        max_edge = np.max(edge_lens, axis=1)
+        aspect_ratio = (max_edge / min_edge).astype(np.float32)
+        element_size = np.mean(edge_lens, axis=1).astype(np.float32)
+
+        v01 = c[:, 1] - c[:, 0]
+        v03 = c[:, 3] - c[:, 0]
+        v04 = c[:, 4] - c[:, 0]
+        det = np.einsum("ij,ij->i", v01, np.cross(v03, v04))
+        denom = np.maximum(
+            np.linalg.norm(v01, axis=1)
+            * np.linalg.norm(v03, axis=1)
+            * np.linalg.norm(v04, axis=1),
+            1e-30,
+        )
+        scaled_j = np.clip(det / denom, -1.0, 1.0).astype(np.float32)
+        return {
+            "scaled_jacobian": scaled_j,
+            "aspect_ratio": aspect_ratio,
+            "element_size": element_size,
+        }
 
     if mesh.element_type in (ElementType.C3D4, ElementType.C3D10):
         coords = mesh.nodes[mesh.elements[:, :4]]
@@ -146,15 +200,119 @@ def compute_mesh_quality_metrics(mesh: VolumeMeshData) -> tuple[float, float]:
         all_edges = np.stack([l01, l02, l03, l12, l13, l23], axis=1)
         min_edge = np.maximum(np.min(all_edges, axis=1), 1e-30)
         max_edge = np.max(all_edges, axis=1)
-        max_aspect = float(np.max(max_edge / min_edge))
+        aspect_ratio = (max_edge / min_edge).astype(np.float32)
+        element_size = np.mean(all_edges, axis=1).astype(np.float32)
 
         det = np.einsum("ij,ij->i", e01, np.cross(e02, e03))
         denom = np.maximum(l01 * l02 * l03, 1e-30)
-        # Regular tetrahedron has det/(l01*l02*l03) = 1/sqrt(2); normalize to [0, 1]
-        scaled_j = np.clip((det / denom) * np.sqrt(2.0), -1.0, 1.0)
-        return float(np.min(scaled_j)), max_aspect
+        scaled_j = np.clip((det / denom) * np.sqrt(2.0), -1.0, 1.0).astype(np.float32)
+        return {
+            "scaled_jacobian": scaled_j,
+            "aspect_ratio": aspect_ratio,
+            "element_size": element_size,
+        }
 
-    return 1.0, 1.0
+    return {
+        "scaled_jacobian": np.full(n_elem, 1.0, dtype=np.float32),
+        "aspect_ratio": np.full(n_elem, 1.0, dtype=np.float32),
+        "element_size": np.full(n_elem, 1.0, dtype=np.float32),
+    }
+
+
+def _summarize_metric(values: NDArray[np.float32], bins: int = 12) -> MeshQualityMetricSummary:
+    if len(values) == 0:
+        return MeshQualityMetricSummary(0.0, 0.0, 0.0, 0.0, 0.0, ())
+    vals = np.asarray(values, dtype=np.float64)
+    v_min = float(np.min(vals))
+    v_max = float(np.max(vals))
+    v_mean = float(np.mean(vals))
+    p05, p95 = np.percentile(vals, [5.0, 95.0])
+    lo, hi = (v_min - 1e-6, v_max + 1e-6) if abs(v_max - v_min) < 1e-12 else (v_min, v_max)
+    counts, edges = np.histogram(vals, bins=max(1, bins), range=(lo, hi))
+    hist = tuple(
+        QualityHistogramBin(
+            bin_start=float(edges[i]),
+            bin_end=float(edges[i + 1]),
+            count=int(counts[i]),
+        )
+        for i in range(len(counts))
+    )
+    return MeshQualityMetricSummary(
+        min_value=v_min,
+        max_value=v_max,
+        mean_value=v_mean,
+        p05_value=float(p05),
+        p95_value=float(p95),
+        histogram=hist,
+    )
+
+
+def compute_mesh_quality_report(
+    mesh_id: str,
+    mesh: VolumeMeshData,
+    bins: int = 12,
+) -> MeshQualityReport:
+    """Build summary statistics and histogram distributions across all mesh elements."""
+    arrays = compute_element_quality_arrays(mesh)
+    sj = arrays["scaled_jacobian"]
+    ar = arrays["aspect_ratio"]
+    es = arrays["element_size"]
+    n_elem = len(sj)
+    poor_count = int(np.sum(sj < 0.2)) if n_elem > 0 else 0
+    poor_pct = (100.0 * poor_count / n_elem) if n_elem > 0 else 0.0
+    return MeshQualityReport(
+        mesh_id=mesh_id,
+        element_type=mesh.element_type,
+        element_count=n_elem,
+        poor_element_count=poor_count,
+        poor_element_percent=round(poor_pct, 2),
+        scaled_jacobian=_summarize_metric(sj, bins=bins),
+        aspect_ratio=_summarize_metric(ar, bins=bins),
+        element_size=_summarize_metric(es, bins=bins),
+    )
+
+
+def project_element_quality_to_nodes(
+    mesh: VolumeMeshData,
+    elem_arrays: dict[str, NDArray[np.float32]],
+) -> dict[str, NDArray[np.float32]]:
+    """Project per-element quality metrics onto nodes (min SJ, max AR, mean size)."""
+    n_nodes = len(mesh.nodes)
+    n_elem = len(mesh.elements)
+    if n_nodes == 0 or n_elem == 0:
+        empty = np.zeros(n_nodes, dtype=np.float32)
+        return {"scaled_jacobian": empty, "aspect_ratio": empty, "element_size": empty}
+
+    flat_nodes = mesh.elements.ravel()
+    k = mesh.elements.shape[1]
+
+    sj_node = np.full(n_nodes, np.inf, dtype=np.float32)
+    np.minimum.at(sj_node, flat_nodes, np.repeat(elem_arrays["scaled_jacobian"], k))
+    sj_node[~np.isfinite(sj_node)] = 0.0
+
+    ar_node = np.full(n_nodes, -np.inf, dtype=np.float32)
+    np.maximum.at(ar_node, flat_nodes, np.repeat(elem_arrays["aspect_ratio"], k))
+    ar_node[~np.isfinite(ar_node)] = 0.0
+
+    size_sum = np.zeros(n_nodes, dtype=np.float64)
+    counts = np.zeros(n_nodes, dtype=np.float64)
+    np.add.at(size_sum, flat_nodes, np.repeat(elem_arrays["element_size"].astype(np.float64), k))
+    np.add.at(counts, flat_nodes, 1.0)
+    size_node = np.where(counts > 0.0, size_sum / np.maximum(counts, 1.0), 0.0).astype(np.float32)
+
+    return {
+        "scaled_jacobian": sj_node,
+        "aspect_ratio": ar_node,
+        "element_size": size_node,
+    }
+
+
+def compute_mesh_quality_metrics(mesh: VolumeMeshData) -> tuple[float, float]:
+    """Compute (min_scaled_jacobian, max_aspect_ratio) across volumetric elements."""
+    if len(mesh.elements) == 0:
+        return 0.0, 0.0
+    arrays = compute_element_quality_arrays(mesh)
+    return float(np.min(arrays["scaled_jacobian"])), float(np.max(arrays["aspect_ratio"]))
 
 
 def run_preflight_diagnostics(

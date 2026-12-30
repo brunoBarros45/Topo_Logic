@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { MeshQuality } from "@/api/types";
+import type { MeshQuality, MeshQualityMetricKey } from "@/api/types";
 import type { Locale } from "@/i18n/translations";
 
 export type ThemeMode = "dark" | "light" | "system";
@@ -68,6 +68,8 @@ export interface WorkspaceState {
   wizardStep: WizardStep;
   meshQuality: MeshQuality;
   showMeshOverlay: boolean;
+  meshQualityMapActive: boolean;
+  meshQualityMetric: MeshQualityMetricKey;
   sidebarTab: SidebarTab;
   viewportMode: ViewportMode;
   cameraSyncEnabled: boolean;
@@ -83,6 +85,8 @@ export interface WorkspaceState {
   setWizardStep: (step: WizardStep) => void;
   setMeshQuality: (quality: MeshQuality) => void;
   setShowMeshOverlay: (show: boolean) => void;
+  setMeshQualityMapActive: (active: boolean) => void;
+  setMeshQualityMetric: (metric: MeshQualityMetricKey) => void;
   setSidebarTab: (tab: SidebarTab) => void;
   setViewportMode: (mode: ViewportMode) => void;
   setCameraSyncEnabled: (enabled: boolean) => void;
@@ -100,6 +104,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   wizardStep: 1,
   meshQuality: "medium",
   showMeshOverlay: false,
+  meshQualityMapActive: false,
+  meshQualityMetric: "scaled_jacobian",
   sidebarTab: "model",
   viewportMode: "setup",
   cameraSyncEnabled: true,
@@ -113,10 +119,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       activeGeometryId: null,
       activeMeshId: null,
       activeJobId: null,
+      meshQualityMapActive: false,
       viewportMode: "setup",
     }),
   setActiveGeometryId: (activeGeometryId) =>
-    set({ activeGeometryId, activeMeshId: null, activeJobId: null }),
+    set({
+      activeGeometryId,
+      activeMeshId: null,
+      activeJobId: null,
+      meshQualityMapActive: false,
+    }),
   setActiveMeshId: (activeMeshId) => set({ activeMeshId }),
   setActiveJobId: (activeJobId) => set({ activeJobId }),
   setUiMode: (uiMode) => {
@@ -130,6 +142,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setWizardStep: (wizardStep) => set({ wizardStep }),
   setMeshQuality: (meshQuality) => set({ meshQuality }),
   setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
+  setMeshQualityMapActive: (meshQualityMapActive) => set({ meshQualityMapActive }),
+  setMeshQualityMetric: (meshQualityMetric) => set({ meshQualityMetric }),
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
   setViewportMode: (viewportMode) => set({ viewportMode }),
   setCameraSyncEnabled: (cameraSyncEnabled) => set({ cameraSyncEnabled }),

@@ -6,6 +6,8 @@ import type {
   ElementType,
   FemStudyCreateRequest,
   GeometryAssetResponse,
+  LocalRefinementZonePayload,
+  MeshConvergenceRequest,
   MeshQuality,
   TopOptStudyCreateRequest,
   UnitSystem,
@@ -19,6 +21,9 @@ export const queryKeys = {
   projects: ["projects"] as const,
   geometries: (pid: string) => ["geometries", pid] as const,
   meshes: (pid: string) => ["meshes", pid] as const,
+  meshEstimate: (pid: string, gid: string, et: ElementType, q: MeshQuality) =>
+    ["mesh-estimate", pid, gid, et, q] as const,
+  meshQuality: (mid: string) => ["mesh-quality", mid] as const,
   jobs: (pid: string) => ["jobs", pid] as const,
   job: (jid: string) => ["job", jid] as const,
   femSummary: (jid: string) => ["fem-summary", jid] as const,
@@ -105,6 +110,7 @@ export function useGenerateMeshMutation(projectId: string | null) {
       elementType: ElementType;
       targetElementSize?: number | null;
       quality?: MeshQuality | null;
+      refinementZones?: LocalRefinementZonePayload[];
     }) => apiClient.generateMesh({ projectId: projectId!, ...params }),
     onSuccess: (created: VolumeMeshResponse) => {
       const pid = created.project_id ?? projectId;
@@ -126,6 +132,66 @@ export function useJobsQuery(projectId: string | null) {
     queryFn: () => apiClient.listJobs(projectId!),
     enabled: Boolean(projectId),
     refetchInterval: 4_000,
+  });
+}
+
+export function useMeshEstimateQuery(
+  projectId: string | null,
+  geometryId: string | null,
+  elementType: ElementType,
+  quality: MeshQuality,
+) {
+  return useQuery({
+    queryKey:
+      projectId && geometryId
+        ? queryKeys.meshEstimate(projectId, geometryId, elementType, quality)
+        : ["mesh-estimate", "none"],
+    queryFn: () => apiClient.fetchMeshEstimate(projectId!, geometryId!, elementType, quality),
+    enabled: Boolean(projectId && geometryId),
+    staleTime: 30_000,
+  });
+}
+
+export function useMeshQualityQuery(meshId: string | null) {
+  return useQuery({
+    queryKey: meshId ? queryKeys.meshQuality(meshId) : ["mesh-quality", "none"],
+    queryFn: () => apiClient.fetchMeshQuality(meshId!),
+    enabled: Boolean(meshId),
+    staleTime: 60_000,
+  });
+}
+
+export function useLoadMeshQualityVtpResource(meshId: string | null, enabled: boolean) {
+  const key = meshId ? `mesh-quality-vtp:${meshId}` : null;
+  return useQuery({
+    queryKey: ["binary-quality-vtp", key],
+    queryFn: async () => {
+      const k = key!;
+      const existing = sceneRegistry.get(k);
+      if (existing && existing.kind === "vtk-fem") {
+        return { key: k, revision: sceneRegistry.getRevision(k) };
+      }
+      const ab = await apiClient.fetchMeshQualityVtp(meshId!);
+      sceneRegistry.registerFemVtpBuffer(k, ab);
+      return { key: k, revision: sceneRegistry.getRevision(k) };
+    },
+    enabled: Boolean(enabled && key),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+export function useMeshConvergenceMutation(projectId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MeshConvergenceRequest) =>
+      apiClient.runMeshConvergence(projectId!, body),
+    onSuccess: () => {
+      if (projectId) {
+        return qc.invalidateQueries({ queryKey: queryKeys.meshes(projectId) });
+      }
+      return undefined;
+    },
   });
 }
 

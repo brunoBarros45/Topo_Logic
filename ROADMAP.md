@@ -90,7 +90,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - **Pre-Flight Diagnostic Panel**: dimensional audit, minimum Scaled Jacobian, aspect ratio, DOF/memory estimate, and blocking vs. advisory checks.
 - Selective-dilatation **`H8` B-bar** anti-locking formulation, quadratic hexahedral **`HEX20` (`C3D20`)** element with validated Gauss integration, and full solver telemetry (method, iterations, relative residual, condition estimate, reproducible metadata).
 
-### Phase 4.6.2 — Local Mesh Refinement, 3D Quality Map & Convergence Studies
+### Phase 4.6.2 — Local Mesh Refinement, 3D Quality Map & Convergence Studies ✅ Done
 - Local mesh refinement on selected faces, holes/fillets, and spheres of interest via `Gmsh` `Distance` + `Threshold` fields, plus estimated element size in Simple Mode.
 - 3D **Mesh Quality Map** (`Scaled Jacobian`, aspect ratio, element size) and quality histogram prior to solving.
 - 1-click **Mesh Convergence Study** (Coarse → Medium → Fine) plotting energy/displacement/stress relative error and flagging mesh-dependent stress singularities.
