@@ -1,4 +1,5 @@
 import "@kitware/vtk.js/Rendering/Profiles/Geometry";
+import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
 import vtkPoints from "@kitware/vtk.js/Common/Core/Points";
 import vtkPlane from "@kitware/vtk.js/Common/DataModel/Plane";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
@@ -10,6 +11,7 @@ import vtkPointPicker from "@kitware/vtk.js/Rendering/Core/PointPicker";
 import vtkGenericRenderWindow from "@kitware/vtk.js/Rendering/Misc/GenericRenderWindow";
 import { useEffect, useRef, useState } from "react";
 
+import { apiClient } from "@/api/apiClient";
 import { useSceneResourceRevision } from "@/api/queries";
 import type { AxisConvention } from "@/api/types";
 import {
@@ -32,6 +34,7 @@ export interface VtkResultsViewportProps {
   axisConvention?: AxisConvention;
   unitLabel: string;
   statusLabel?: string | null;
+  overrideScalarField?: string | null;
 }
 
 interface VtkRuntime {
@@ -94,6 +97,7 @@ export function VtkResultsViewport({
   axisConvention = "Z_up",
   unitLabel,
   statusLabel,
+  overrideScalarField = null,
 }: VtkResultsViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeRef = useRef<VtkRuntime | null>(null);
@@ -108,6 +112,8 @@ export function VtkResultsViewport({
 
   const cameraSyncEnabled = useWorkspaceStore((s) => s.cameraSyncEnabled);
   const {
+    activeModeOverlay,
+    activeFatigueOverlay,
     scalarField,
     colormap,
     autoRange,
@@ -325,9 +331,10 @@ export function VtkResultsViewport({
       rt.warpedPoints.modified();
 
       const pd = rt.warpedPoly.getPointData();
+      const requestedField = overrideScalarField ?? scalarField;
       const chosen =
-        resource.fieldNames.includes(scalarField)
-          ? scalarField
+        resource.fieldNames.includes(requestedField)
+          ? requestedField
           : resource.fieldNames[0] ?? "von_mises";
       pd.setActiveScalars(chosen);
 
@@ -436,6 +443,7 @@ export function VtkResultsViewport({
     axisConvention,
     lengthUnit,
     scalarField,
+    overrideScalarField,
     colormap,
     autoRange,
     manualMin,
@@ -450,7 +458,7 @@ export function VtkResultsViewport({
 
   useEffect(() => {
     const rt = runtimeRef.current;
-    if (!rt || !resource || resource.kind !== "vtk-fem") return;
+    if (!rt || !resource || resource.kind !== "vtk-fem" || activeModeOverlay) return;
     const { basePoints, displacement, fieldRanges } = resource;
     const buf = rt.warpedPointsBuf;
     if (!buf || !displacement) return;
@@ -506,6 +514,7 @@ export function VtkResultsViewport({
   }, [
     resource,
     revision,
+    activeModeOverlay,
     deformEnabled,
     deformMode,
     visualAmplitudePct,
@@ -515,6 +524,88 @@ export function VtkResultsViewport({
     activeTorsionAxis,
     setLastAppliedScaleFactor,
   ]);
+
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !resource || resource.kind !== "vtk-fem" || !activeModeOverlay) return;
+    const buf = rt.warpedPointsBuf;
+    if (!buf) return;
+    const basePoints = resource.basePoints;
+    let cancelled = false;
+    let rafId = 0;
+
+    void apiClient
+      .fetchModeShapeField(activeModeOverlay.artifactKey, activeModeOverlay.modeIndex)
+      .then((ab) => {
+        if (cancelled) return;
+        const modeVec = new Float32Array(ab);
+        if (modeVec.length !== basePoints.length) return;
+        const diag = Math.hypot(
+          rt.bounds[1] - rt.bounds[0],
+          rt.bounds[3] - rt.bounds[2],
+          rt.bounds[5] - rt.bounds[4],
+        );
+        const amp = Math.max(diag * 0.08, 1e-4);
+        const t0 = performance.now();
+        const animate = (now: number) => {
+          if (cancelled || !runtimeRef.current) return;
+          const phase = Math.sin((now - t0) * 0.005) * amp;
+          for (let i = 0; i < basePoints.length; i += 1) {
+            buf[i] = basePoints[i] + phase * modeVec[i];
+          }
+          rt.warpedPoints.setData(buf, 3);
+          rt.warpedPoints.modified();
+          rt.warpedPoly.modified();
+          rt.grw.getRenderer().resetCameraClippingRange();
+          rt.grw.getRenderWindow().render();
+          rafId = requestAnimationFrame(animate);
+        };
+        rafId = requestAnimationFrame(animate);
+      })
+      .catch(() => {
+        /* ignore transient fetch cancellation */
+      });
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [activeModeOverlay, resource, revision]);
+
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !resource || resource.kind !== "vtk-fem" || !activeFatigueOverlay) return;
+    let cancelled = false;
+    void apiClient
+      .fetchFatigueField(activeFatigueOverlay.artifactKey, activeFatigueOverlay.field)
+      .then((ab) => {
+        if (cancelled || !runtimeRef.current) return;
+        const arr = new Float32Array(ab);
+        const pd = rt.warpedPoly.getPointData();
+        if (arr.length !== rt.warpedPoints.getNumberOfPoints()) return;
+        const name = activeFatigueOverlay.field;
+        let minV = Infinity;
+        let maxV = -Infinity;
+        for (let i = 0; i < arr.length; i += 1) {
+          if (arr[i] < minV) minV = arr[i];
+          if (arr[i] > maxV) maxV = arr[i];
+        }
+        const da = vtkDataArray.newInstance({ name, values: arr, numberOfComponents: 1 });
+        pd.addArray(da);
+        pd.setActiveScalars(name);
+        applyColormapToTransferFunction(rt.ctf, minV, Math.max(maxV, minV + 1e-6), colormap);
+        rt.mapper.setScalarRange(minV, Math.max(maxV, minV + 1e-6));
+        rt.warpedPoly.modified();
+        rt.mapper.modified();
+        rt.grw.getRenderWindow().render();
+      })
+      .catch(() => {
+        /* ignore cancelled fatigue fetch */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFatigueOverlay, resource, revision, colormap]);
 
   useEffect(() => {
     const rt = runtimeRef.current;

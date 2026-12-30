@@ -8,9 +8,11 @@ import {
   useJobsQuery,
   useLoadFemVtpResource,
   useLoadGlbResource,
+  useLoadMeshQualityVtpResource,
   useLoadTopOptVtiResource,
   useTopOptSummaryQuery,
 } from "@/api/queries";
+import type { MeshQualityMetricKey } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { HelpTip } from "@/components/ui/help-tip";
 import { Label } from "@/components/ui/input";
@@ -43,11 +45,17 @@ export function ViewportHost() {
     activeGeometryId,
     activeMeshId,
     activeJobId,
+    compareJobId,
     uiMode,
     showMeshOverlay,
+    meshQualityMapActive,
+    meshQualityMetric,
     viewportMode,
     cameraSyncEnabled,
     setActiveJobId,
+    setCompareJobId,
+    setMeshQualityMapActive,
+    setMeshQualityMetric,
     setViewportMode,
     setCameraSyncEnabled,
   } = useWorkspaceStore();
@@ -112,6 +120,35 @@ export function ViewportHost() {
 
   useLoadFemVtpResource(activeJobId, pp.activeLoadCaseId, isFemCompleted);
   useLoadTopOptVtiResource(activeJobId, isTopOptCompleted);
+  useLoadMeshQualityVtpResource(activeMeshId, meshQualityMapActive);
+
+  const completedFemJobs = (jobsQuery.data ?? []).filter(
+    (j) => j.study_type === "static_fem" && j.status === "completed" && j.id !== activeJobId,
+  );
+  const compareSummaryQuery = useFemSummaryQuery(
+    compareJobId,
+    Boolean(viewportMode === "split" && compareJobId),
+  );
+  const compareLcId =
+    compareSummaryQuery.data?.load_case_results[0]?.load_case_id ?? null;
+  useLoadFemVtpResource(
+    compareJobId,
+    compareLcId,
+    Boolean(viewportMode === "split" && compareJobId && compareLcId),
+  );
+  const compareKey =
+    viewportMode === "split" && compareJobId && compareLcId
+      ? `fem-vtp:${compareJobId}:${compareLcId}`
+      : null;
+  const compareRes = compareKey ? sceneRegistry.get(compareKey) : undefined;
+
+  const qualityVtpKey =
+    meshQualityMapActive && activeMeshId ? `mesh-quality-vtp:${activeMeshId}` : null;
+  const qualityRes = qualityVtpKey ? sceneRegistry.get(qualityVtpKey) : undefined;
+  const qualityRange: [number, number] =
+    qualityRes?.kind === "vtk-fem"
+      ? qualityRes.fieldRanges[meshQualityMetric] ?? [0, 1]
+      : [0, 1];
 
   const resultsKey =
     isFemCompleted && activeJobId && pp.activeLoadCaseId
@@ -127,16 +164,31 @@ export function ViewportHost() {
     (c) => c.load_case_id === pp.activeLoadCaseId,
   );
   const unitLabel =
-    pp.scalarField === "von_mises"
-      ? activeLcStats?.von_mises_stats.unit ?? "MPa"
-      : pp.scalarField === "displacement_magnitude"
-        ? activeLcStats?.displacement_stats.unit ?? "mm"
-        : "SF";
+    pp.scalarField === "displacement_magnitude"
+      ? activeLcStats?.displacement_stats.unit ?? "mm"
+      : pp.scalarField === "equivalent_strain"
+        ? activeGeometry?.unit_system === "m_N_Pa"
+          ? "m/m"
+          : "mm/mm"
+        : pp.scalarField === "safety_factor"
+          ? "SF"
+          : activeLcStats?.von_mises_stats.unit ?? "MPa";
 
-  const activeRange: [number, number] =
+  const baseActiveRange: [number, number] =
     femRes?.kind === "vtk-fem"
       ? femRes.fieldRanges[pp.scalarField] ?? [0, 1]
       : [0, 1];
+  const compareRange: [number, number] | null =
+    compareRes?.kind === "vtk-fem"
+      ? compareRes.fieldRanges[pp.scalarField] ?? null
+      : null;
+  const activeRange: [number, number] =
+    viewportMode === "split" && pp.lockCompareScale && compareRange
+      ? [
+          Math.min(baseActiveRange[0], compareRange[0]),
+          Math.max(baseActiveRange[1], compareRange[1]),
+        ]
+      : baseActiveRange;
   const legendMin = pp.autoRange ? activeRange[0] : pp.manualMin;
   const legendMax = pp.autoRange ? activeRange[1] : pp.manualMax;
 
@@ -348,68 +400,160 @@ export function ViewportHost() {
           </div>
         )}
 
-        {viewportMode === "setup" && (
-          <R3fSetupViewport
-            viewerId="r3f-main"
-            resourceKey={setupKey}
-            meshOverlayKey={meshGlbKey}
-            axisConvention={axisConvention}
-            statusLabel={
-              activeGeometry
-                ? `${activeGeometry.filename} (${axisConvention})`
-                : null
-            }
-          />
-        )}
-
-        {viewportMode === "results" && (
+        {meshQualityMapActive && activeMeshId ? (
           <>
-            {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
+            <div
+              data-testid="mesh-quality-map-overlay"
+              className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/45 bg-[var(--bg-panel)]/95 px-2.5 py-1.5 text-[11px] shadow-xl backdrop-blur"
+            >
+              <span className="font-semibold text-sky-300">{t("meshQualityTitle")}</span>
+              <div className="w-36">
+                <NativeSelect
+                  value={meshQualityMetric}
+                  onChange={(e) =>
+                    setMeshQualityMetric(e.target.value as MeshQualityMetricKey)
+                  }
+                  aria-label={t("meshQualityTitle")}
+                >
+                  <option value="scaled_jacobian">{t("metricScaledJacobian")}</option>
+                  <option value="aspect_ratio">{t("metricAspectRatio")}</option>
+                  <option value="element_size">{t("metricElementSize")}</option>
+                </NativeSelect>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[10px]"
+                onClick={() => setMeshQualityMapActive(false)}
+                data-testid="mesh-quality-map-close-btn"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                <span>{t("meshQualityMapClose")}</span>
+              </Button>
+            </div>
+            <VtkResultsViewport
+              viewerId="vtk-mesh-quality"
+              resourceKey={qualityVtpKey}
+              axisConvention={axisConvention}
+              overrideScalarField={meshQualityMetric}
+              unitLabel={meshQualityMetric === "element_size" ? lengthUnit : ""}
+              statusLabel={`${t("meshQualityTitle")} · ${
+                meshQualityMetric === "scaled_jacobian"
+                  ? t("metricScaledJacobian")
+                  : meshQualityMetric === "aspect_ratio"
+                    ? t("metricAspectRatio")
+                    : t("metricElementSize")
+              }`}
+            />
+            <ColorbarLegend
+              minVal={qualityRange[0]}
+              maxVal={qualityRange[1]}
+              unit={meshQualityMetric === "element_size" ? lengthUnit : ""}
+            />
+          </>
+        ) : (
+          <>
+            {viewportMode === "setup" && (
               <R3fSetupViewport
-                viewerId="r3f-reconstructed"
-                resourceKey={reconstructedGlbKey}
+                viewerId="r3f-main"
+                resourceKey={setupKey}
+                meshOverlayKey={meshGlbKey}
                 axisConvention={axisConvention}
-                statusLabel="Pieza Optimizada Reconstruida (.glb)"
-                readOnly
-              />
-            ) : (
-              <VtkResultsViewport
-                viewerId="vtk-main"
-                resourceKey={resultsKey}
-                axisConvention={axisConvention}
-                unitLabel={unitLabel}
                 statusLabel={
-                  isFemCompleted
-                    ? uiMode === "simple"
-                      ? `${
-                          pp.scalarField === "von_mises"
-                            ? t("fieldVonMises")
-                            : pp.scalarField === "displacement_magnitude"
-                              ? t("fieldDispMag")
-                              : t("fieldSafetyFactor")
-                        } · Rotá con el mouse`
-                      : `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
-                    : isTopOptCompleted
-                      ? `VTK.js ImageMarchingCubes · ρ ≥ ${pp.densityThreshold.toFixed(2)}`
-                      : "Calculá un estudio para ver los resultados en 3D"
+                  activeGeometry
+                    ? `${activeGeometry.filename} (${axisConvention})`
+                    : null
                 }
               />
             )}
-            {isFemCompleted && (
-              <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
-            )}
-          </>
-        )}
 
-        {viewportMode === "split" && (
+            {viewportMode === "results" && (
+              <>
+                {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
+                  <R3fSetupViewport
+                    viewerId="r3f-reconstructed"
+                    resourceKey={reconstructedGlbKey}
+                    axisConvention={axisConvention}
+                    statusLabel="Pieza Optimizada Reconstruida (.glb)"
+                    readOnly
+                  />
+                ) : (
+                  <VtkResultsViewport
+                    viewerId="vtk-main"
+                    resourceKey={resultsKey}
+                    axisConvention={axisConvention}
+                    unitLabel={unitLabel}
+                    statusLabel={
+                      isFemCompleted
+                        ? uiMode === "simple"
+                          ? `${
+                              pp.scalarField === "von_mises"
+                                ? t("fieldVonMises")
+                                : pp.scalarField === "displacement_magnitude"
+                                  ? t("fieldDispMag")
+                                  : t("fieldSafetyFactor")
+                            } · Rotá con el mouse`
+                          : `${t("probeHint")} · LC: ${pp.activeLoadCaseId ?? ""}`
+                        : isTopOptCompleted
+                          ? `VTK.js ImageMarchingCubes · ρ ≥ ${pp.densityThreshold.toFixed(2)}`
+                          : "Calculá un estudio para ver los resultados en 3D"
+                    }
+                  />
+                )}
+                {isFemCompleted && (
+                  <ColorbarLegend minVal={legendMin} maxVal={legendMax} unit={unitLabel} />
+                )}
+              </>
+            )}
+
+            {viewportMode === "split" && (
           <div className="grid h-full w-full grid-cols-2 divide-x divide-[var(--border-subtle)]">
-            <R3fSetupViewport
-              viewerId="r3f-split-left"
-              resourceKey={setupKey}
-              meshOverlayKey={meshGlbKey}
-              axisConvention={axisConvention}
-              statusLabel="Pre-Process (R3F)"
-            />
+            <div className="relative h-full w-full">
+              {compareJobId && compareKey ? (
+                <VtkResultsViewport
+                  viewerId="vtk-split-left-compare"
+                  resourceKey={compareKey}
+                  axisConvention={axisConvention}
+                  unitLabel={unitLabel}
+                  statusLabel={`Compare: ${compareJobId.slice(0, 8)}`}
+                />
+              ) : (
+                <R3fSetupViewport
+                  viewerId="r3f-split-left"
+                  resourceKey={setupKey}
+                  meshOverlayKey={meshGlbKey}
+                  axisConvention={axisConvention}
+                  statusLabel="Pre-Process (R3F)"
+                />
+              )}
+              {completedFemJobs.length > 0 && (
+                <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)]/90 px-2 py-1 text-[10px]">
+                  <span className="text-[var(--text-muted)]">{t("compareJobLabel")}:</span>
+                  <select
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1 py-0.5 text-[10px]"
+                    value={compareJobId ?? ""}
+                    onChange={(e) => setCompareJobId(e.target.value || null)}
+                  >
+                    <option value="">Setup (R3F)</option>
+                    {completedFemJobs.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        FEM {j.id.slice(0, 8)}
+                      </option>
+                    ))}
+                  </select>
+                  {compareJobId && (
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pp.lockCompareScale}
+                        onChange={(e) => pp.setLockCompareScale(e.target.checked)}
+                      />
+                      <span>{t("lockScaleLabel")}</span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="relative h-full w-full">
               {isTopOptCompleted && pp.topOptViewMode === "reconstructed_glb" ? (
                 <R3fSetupViewport
@@ -433,6 +577,8 @@ export function ViewportHost() {
               )}
             </div>
           </div>
+        )}
+          </>
         )}
 
         {/* Contextual Post-Processing Floating Inspector (Advanced Mode) */}
@@ -463,6 +609,12 @@ export function ViewportHost() {
                     onChange={(e) => pp.setScalarField(e.target.value as ScalarFieldName)}
                   >
                     <option value="von_mises">{t("fieldVonMises")}</option>
+                    <option value="von_mises_unaveraged">Von Mises Peak (Unavg)</option>
+                    <option value="sigma_1">Principal σ₁</option>
+                    <option value="sigma_2">Principal σ₂</option>
+                    <option value="sigma_3">Principal σ₃</option>
+                    <option value="tresca_shear">Max Shear (Tresca)</option>
+                    <option value="equivalent_strain">Equivalent Strain (ε_eq)</option>
                     <option value="displacement_magnitude">{t("fieldDispMag")}</option>
                     <option value="safety_factor">{t("fieldSafetyFactor")}</option>
                   </NativeSelect>

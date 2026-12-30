@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import { acceleratedRaycast } from "three-mesh-bvh";
 
-import { useSceneResourceRevision } from "@/api/queries";
+import { useFemSummaryQuery, useJobsQuery, useSceneResourceRevision } from "@/api/queries";
 import type { AxisConvention } from "@/api/types";
 import {
   publishCameraPose,
@@ -272,18 +272,45 @@ function EngineeringScene({
     patchMetadata,
     simpleLoads,
     pickIntent,
+    pickMode,
     pickingActive,
     pickingRegionName,
     creaseAngleDeg,
     highlightedRegionId,
     addFloodFillRegion,
+    addPointRegion,
     addSimpleFixedFace,
     addSimpleLoadFace,
     setPickIntent,
   } = useStudyBuilderStore();
-  const { cameraSyncEnabled, showMeshOverlay, announce } = useWorkspaceStore();
-  const { measureMode, measurePoints, addMeasurePoint, setMeasureMode, clearMeasurePoints } =
-    usePostProcessStore();
+  const {
+    activeProjectId,
+    activeJobId,
+    cameraSyncEnabled,
+    showMeshOverlay,
+    announce,
+  } = useWorkspaceStore();
+  const {
+    measureMode,
+    measurePoints,
+    activeLoadCaseId,
+    showReactions,
+    reactionScale,
+    addMeasurePoint,
+    setMeasureMode,
+    clearMeasurePoints,
+  } = usePostProcessStore();
+
+  const jobsQuery = useJobsQuery(activeProjectId);
+  const activeJob = (jobsQuery.data ?? []).find((j) => j.id === activeJobId) ?? null;
+  const femSummaryQuery = useFemSummaryQuery(
+    activeJobId,
+    Boolean(activeJob?.status === "completed" && activeJob?.study_type === "static_fem"),
+  );
+  const activeReactions =
+    femSummaryQuery.data?.load_case_results.find(
+      (lc) => lc.load_case_id === (activeLoadCaseId ?? femSummaryQuery.data?.load_case_results[0]?.load_case_id),
+    )?.reactions ?? null;
 
   const [hoverTris, setHoverTris] = useState<number[] | null>(null);
   const lastHoveredSeedRef = useRef<number | null>(null);
@@ -358,6 +385,19 @@ function EngineeringScene({
       return;
     }
     e.stopPropagation();
+    if (pickMode === "vertex") {
+      const pt = sceneToCad(e.point, isZUp);
+      const radius = Math.max(resource.radius * 0.06, 1e-4);
+      addPointRegion(
+        `Vertex (${pt.map((v) => v.toFixed(1)).join(",")})`,
+        pt,
+        radius,
+        pickIntent === "fixed" ? "pinned" : undefined,
+      );
+      announce("Vertex/point selected");
+      setHoverTris(null);
+      return;
+    }
     const picked = floodFillTriangles(
       resource.adjacency,
       e.faceIndex,
@@ -489,6 +529,9 @@ function EngineeringScene({
             patchMetadata={patchMetadata}
             simpleLoads={simpleLoads}
             modelRadius={resource.radius}
+            reactions={activeReactions}
+            showReactions={showReactions}
+            reactionScale={reactionScale}
           />
         )}
 
@@ -529,7 +572,7 @@ function EngineeringScene({
             if (reg.selector.kind === "plane") {
               const hasSup = supports.some((s) => s.region_id === reg.id);
               const hasLoad = loadCases.some((lc) =>
-                lc.loads.some((l) => l.region_id === reg.id),
+                lc.loads.some((l) => l.kind !== "gravity" && l.region_id === reg.id),
               );
               const glyphColor = hasSup ? "#22c55e" : hasLoad ? "#f59e0b" : reg.color;
               const [px, py, pz] = reg.selector.point;

@@ -9,6 +9,7 @@ from typing import Protocol
 from topo_logic.application.ports.execution import CancellationToken
 from topo_logic.domain.results import (
     FemResultSummary,
+    PreFlightReport,
     TopOptIterationEvent,
     TopOptResultSummary,
 )
@@ -33,6 +34,15 @@ class LinearSystemSolverPort(Protocol):
 
 class FemSolverPort(Protocol):
     """Port for running multi-loadcase 3D linear static FEM studies."""
+
+    def run_preflight(
+        self,
+        *,
+        mesh_payload: bytes,
+        study: FemStudyConfig,
+    ) -> PreFlightReport:
+        """Audit mesh quality, rigid-body modes, units, and DOF/memory budget before solving."""
+        ...
 
     def run_static_analysis(
         self,

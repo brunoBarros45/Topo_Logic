@@ -6,7 +6,14 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 
-from topo_logic.domain.boundary import BoundaryRegion, DesignZone, LoadCase, SupportBC
+from topo_logic.domain.boundary import (
+    BoundaryRegion,
+    DesignZone,
+    GravityLoad,
+    LoadCase,
+    LoadCombination,
+    SupportBC,
+)
 from topo_logic.domain.exceptions import DomainValidationError
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.materials import IsotropicMaterial
@@ -17,6 +24,8 @@ class StudyType(StrEnum):
 
     STATIC_FEM = "static_fem"
     TOPOLOGY_OPTIMIZATION = "topology_optimization"
+    MODAL = "modal"
+    BUCKLING = "buckling"
 
 
 class BandAxis(StrEnum):
@@ -66,6 +75,13 @@ class SolverKind(StrEnum):
     PCG_AMG = "pcg_amg"
 
 
+class H8Formulation(StrEnum):
+    """Element integration formulation for 8-node hexahedral (H8) bricks."""
+
+    STANDARD = "standard"
+    B_BAR = "b_bar"
+
+
 class OptimizerKind(StrEnum):
     """Topology optimization update algorithm."""
 
@@ -107,6 +123,18 @@ class StressConstraintConfig:
 
 
 @dataclass(frozen=True)
+class RegionMaterialAssignment:
+    """Optional material override applied to elements touching a named region."""
+
+    region_id: str
+    material: IsotropicMaterial
+
+    def __post_init__(self) -> None:
+        if not self.region_id.strip():
+            raise DomainValidationError("RegionMaterialAssignment region_id must not be empty.")
+
+
+@dataclass(frozen=True)
 class FemStudyConfig:
     """Complete specification for a multi-loadcase 3D linear static FEM study."""
 
@@ -119,6 +147,9 @@ class FemStudyConfig:
     solver_kind: SolverKind = SolverKind.AUTO
     section_band: SectionBandConfig | None = None
     soft_springs: bool = False
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
+    region_materials: tuple[RegionMaterialAssignment, ...] = ()
+    load_combinations: tuple[LoadCombination, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.geometry_id.strip():
@@ -134,6 +165,12 @@ class FemStudyConfig:
             raise DomainValidationError("BoundaryRegion IDs within a study must be unique.")
         known_regions = set(region_ids)
 
+        for rm in self.region_materials:
+            if rm.region_id not in known_regions:
+                raise DomainValidationError(
+                    f"RegionMaterialAssignment references unknown region_id '{rm.region_id}'."
+                )
+
         for support in self.supports:
             if support.region_id not in known_regions:
                 raise DomainValidationError(
@@ -146,10 +183,55 @@ class FemStudyConfig:
 
         for load_case in self.load_cases:
             for load in load_case.loads:
+                if isinstance(load, GravityLoad):
+                    continue
                 if load.region_id not in known_regions:
                     raise DomainValidationError(
                         f"Load '{load_case.id}' references unknown region_id '{load.region_id}'."
                     )
+
+        known_load_cases = set(load_case_ids)
+        combo_ids = [combo.id for combo in self.load_combinations]
+        if len(combo_ids) != len(set(combo_ids)):
+            raise DomainValidationError("LoadCombination IDs within a study must be unique.")
+        for combo in self.load_combinations:
+            if combo.id in known_load_cases:
+                raise DomainValidationError(
+                    f"LoadCombination id '{combo.id}' collides with an existing LoadCase id."
+                )
+            for lc_id, _coeff in combo.factors:
+                if lc_id not in known_load_cases:
+                    raise DomainValidationError(
+                        f"LoadCombination '{combo.id}' references unknown load_case_id '{lc_id}'."
+                    )
+
+
+@dataclass(frozen=True)
+class ManufacturingConstraintsConfig:
+    """Geometric & process manufacturing constraints for 3D SIMP topology optimization."""
+
+    symmetry_planes: tuple[BandAxis, ...] = ()
+    min_member_thickness_ratio: float | None = None
+    overhang_enabled: bool = False
+    build_axis: BandAxis = BandAxis.Z
+    build_direction_sign: int = 1
+    max_overhang_angle_deg: float = 45.0
+    draw_direction_enabled: bool = False
+    draw_axis: BandAxis = BandAxis.Z
+    draw_direction_sign: int = 1
+
+    def __post_init__(self) -> None:
+        if self.min_member_thickness_ratio is not None and (
+            not math.isfinite(self.min_member_thickness_ratio)
+            or self.min_member_thickness_ratio < 1.5
+        ):
+            raise DomainValidationError("min_member_thickness_ratio must be >= 1.5.")
+        if self.build_direction_sign not in (-1, 1):
+            raise DomainValidationError("build_direction_sign must be -1 or +1.")
+        if self.draw_direction_sign not in (-1, 1):
+            raise DomainValidationError("draw_direction_sign must be -1 or +1.")
+        if not (15.0 <= self.max_overhang_angle_deg <= 75.0):
+            raise DomainValidationError("max_overhang_angle_deg must be within [15, 75].")
 
 
 @dataclass(frozen=True)
@@ -170,6 +252,7 @@ class TopOptStudyConfig:
     stress_constraint: StressConstraintConfig = StressConstraintConfig()
     design_zones: tuple[DesignZone, ...] = ()
     preserve_boundary_regions: bool = False
+    manufacturing_constraints: ManufacturingConstraintsConfig = ManufacturingConstraintsConfig()
 
     def __post_init__(self) -> None:
         if not (0.05 <= self.target_volume_fraction <= 0.95):
@@ -204,3 +287,111 @@ class TopOptStudyConfig:
                 raise DomainValidationError(
                     f"DesignZone references unknown region_id '{zone.region_id}'."
                 )
+
+
+@dataclass(frozen=True)
+class ModalStudyConfig:
+    """Configuration for 3D natural frequency (modal) eigenvalue analysis."""
+
+    fem_config: FemStudyConfig
+    num_modes: int = 6
+    mass_formulation: str = "lumped"
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.num_modes <= 20):
+            raise DomainValidationError(
+                "ModalStudyConfig num_modes must be within [1, 20].",
+                details={"num_modes": self.num_modes},
+            )
+        if self.mass_formulation not in {"lumped", "consistent"}:
+            raise DomainValidationError(
+                "ModalStudyConfig mass_formulation must be 'lumped' or 'consistent'.",
+                details={"mass_formulation": self.mass_formulation},
+            )
+
+
+@dataclass(frozen=True)
+class BucklingStudyConfig:
+    """Configuration for 3D linear Euler buckling eigenvalue analysis."""
+
+    fem_config: FemStudyConfig
+    num_modes: int = 4
+    load_case_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.num_modes <= 12):
+            raise DomainValidationError(
+                "BucklingStudyConfig num_modes must be within [1, 12].",
+                details={"num_modes": self.num_modes},
+            )
+        if self.load_case_id is not None:
+            known = {lc.id for lc in self.fem_config.load_cases}
+            if self.load_case_id not in known:
+                raise DomainValidationError(
+                    f"BucklingStudyConfig load_case_id '{self.load_case_id}' not found."
+                )
+
+
+class MeanStressCorrection(StrEnum):
+    """Mean-stress correction theory for high-cycle S-N fatigue evaluation."""
+
+    GOODMAN = "goodman"
+    GERBER = "gerber"
+    SODERBERG = "soderberg"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class FatigueLoadBlock:
+    """Single cyclic loading block contributing to a Palmgren-Miner spectrum."""
+
+    load_case_id: str
+    cycles: float
+    load_ratio_r: float = 0.0
+    scale_factor: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not self.load_case_id.strip():
+            raise DomainValidationError("FatigueLoadBlock load_case_id must not be empty.")
+        if not math.isfinite(self.cycles) or self.cycles <= 0.0:
+            raise DomainValidationError("FatigueLoadBlock cycles must be finite and positive.")
+        if not math.isfinite(self.load_ratio_r) or self.load_ratio_r > 1.0:
+            raise DomainValidationError("FatigueLoadBlock load_ratio_r must be finite and <= 1.0.")
+        if not math.isfinite(self.scale_factor) or self.scale_factor == 0.0:
+            raise DomainValidationError("FatigueLoadBlock scale_factor must be finite and nonzero.")
+
+
+@dataclass(frozen=True)
+class FatigueStudyConfig:
+    """High-cycle Basquin S-N fatigue configuration with mean-stress & knock-down factors."""
+
+    blocks: tuple[FatigueLoadBlock, ...]
+    mean_stress_correction: MeanStressCorrection = MeanStressCorrection.GOODMAN
+    surface_finish_factor: float = 1.0
+    fdm_anisotropy_factor: float = 1.0
+    ultimate_strength: float | None = None
+    endurance_limit: float | None = None
+    basquin_slope: float | None = None
+    knee_cycles: float = 1e6
+
+    def __post_init__(self) -> None:
+        if not self.blocks:
+            raise DomainValidationError("FatigueStudyConfig requires at least one load block.")
+        if not (0.1 <= self.surface_finish_factor <= 1.0):
+            raise DomainValidationError("surface_finish_factor must be within [0.1, 1.0].")
+        if not (0.1 <= self.fdm_anisotropy_factor <= 1.0):
+            raise DomainValidationError("fdm_anisotropy_factor must be within [0.1, 1.0].")
+        if self.ultimate_strength is not None and (
+            not math.isfinite(self.ultimate_strength) or self.ultimate_strength <= 0.0
+        ):
+            raise DomainValidationError("ultimate_strength must be positive.")
+        if self.endurance_limit is not None and (
+            not math.isfinite(self.endurance_limit) or self.endurance_limit <= 0.0
+        ):
+            raise DomainValidationError("endurance_limit must be positive.")
+        if self.basquin_slope is not None and (
+            not math.isfinite(self.basquin_slope) or self.basquin_slope >= 0.0
+        ):
+            raise DomainValidationError("basquin_slope must be negative (e.g. -0.09).")
+        if not math.isfinite(self.knee_cycles) or self.knee_cycles <= 10.0:
+            raise DomainValidationError("knee_cycles must be > 10.")

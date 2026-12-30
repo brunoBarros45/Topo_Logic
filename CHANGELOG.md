@@ -4,6 +4,77 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.12-alpha] - 2026-12-30 — Phase 4.6.10: Formal V&V Suite, Guided Templates & Batch CLI/API (Phase 4.6 Complete)
+
+### Added
+- **Formal V&V Benchmark Suite & Maturity Badges (`vv_benchmarks.py`, `VvReportModal.tsx`, `tests/benchmarks/test_vv_suite.py`)**: Automated analytical benchmark suite covering axial/cantilever reaction equilibrium, Euler-Bernoulli modal frequency ($f_1$), Euler column buckling ($\lambda_{\text{cr}}$), TopOpt cone filter adjoint FD check, Kirsch $K_t$, Lamé thick cylinder, and Saint-Venant torsion references, plus `Verified` / `Experimental` maturity badges surfaced in UI and API.
+- **Guided Engineering Templates (`templates.py`, `Step1ModelMaterial.tsx`)**: 4 pure-NumPy/Trimesh watertight STL parametric templates (`bracket_3dprint`, `torsion_shaft`, `slender_column`, `bolted_plate`) instantiable in 1 click.
+- **Reproducible Batch Runner & CLI (`batch_runner.py`, `routers/vv.py`, `cli/main.py`)**: Added `GET /api/v1/vv/benchmarks`, `GET /api/v1/templates`, `POST /api/v1/projects/{id}/templates/{tid}`, `POST /api/v1/batch/execute`, and CLI commands `topo-logic vv [--json]` and `topo-logic batch <spec.json> [--output <report.json>]`.
+
+## [0.6.11-alpha] - 2026-12-30 — Phase 4.6.9: Parametric Sweeps, Tornado Sensitivity & Pareto Explorer
+
+### Added
+- **Parametric Sweep & Pareto Engine (`parametric.py`, `domain/results.py`)**: Bounded multi-parameter sweeps (infill %, load scale, load angle, material comparison), exact non-dominated Pareto sorting across mass, compliance, displacement, stress & estimated cost (`$`), and ranked One-At-a-Time Tornado sensitivity items.
+- **API & Recharts UI (`routers/studies.py`, `ParametricParetoPanel.tsx`)**: Added `POST /projects/{id}/studies/parametric-sweep`, interactive Recharts Tornado BarChart, and Pareto Frontier ScatterChart highlighting non-dominated designs.
+
+## [0.6.10-alpha] - 2026-12-30 — Phase 4.6.8: TopOpt Manufacturing Constraints & Mandatory Re-Validation
+
+### Added
+- **Manufacturing Constraints (`manufacturing.py`, `simp_engine.py`, `Step4CalculateResults.tsx`)**: Exact X/Y/Z mirror symmetry planes, minimum member thickness filter-radius scaling, Langelaar-style 45° 3D-print overhang support projection, and CNC/mold draw-direction monotonicity on structured `H8` voxel grids.
+- **P-Norm vs. True Peak & Re-Validation Gate (`run_topopt.py`, `routers/studies.py`)**: Separated `pnorm_stress_value` from `true_peak_von_mises` on `TopOptResultSummary`, added `POST /jobs/{id}/topopt-revalidate`, and enforced `pending` / `verified` / `failed` UI status badges.
+
+## [0.6.9-alpha] - 2026-12-30 — Phase 4.6.7: High-Cycle Fatigue Analysis (S-N Life & Palmgren-Miner)
+
+### Added
+- **Basquin S-N Fatigue Engine (`fatigue.py`, `domain/study.py`, `domain/results.py`)**: Multi-block cyclic spectrum evaluation ($R=0$, $R=-1$, custom $R$), Goodman/Gerber/Soderberg mean-stress corrections, surface-finish & FDM anisotropy knock-down factors, Palmgren-Miner cumulative damage, and explicit engineering assumptions.
+- **API & 3D Fatigue Contours (`routers/studies.py`, `FatigueAnalysisCard.tsx`, `VtkResultsViewport.tsx`)**: Added `POST /jobs/{id}/fatigue`, `GET /fatigue/{key}/field/{field}`, KPI badges, and 3D `fatigue_log10_life` / `fatigue_safety_factor` colormap overlays.
+
+## [0.6.8-alpha] - 2026-12-30 — Phase 4.6.6: Modal Analysis (Vibrations) & Linear Euler Buckling
+
+### Added
+- **3D Modal Analysis (`modal_buckling.py`, `ModalBucklingCard.tsx`)**: Lumped & consistent mass matrix assembly (`H8`, `HEX20`, `C3D4`, `C3D10`), generalized Lanczos/dense eigenvalue solver returning natural frequencies (Hz), effective mass participation fractions (`X/Y/Z`), and unit-peak mode-shape `.npz` artifacts.
+- **Linear Euler Buckling (`modal_buckling.py`)**: Vectorized geometric stiffness matrix $\mathbf{K}_\sigma$ from static preload Cauchy stresses yielding critical load factors $\lambda_{\text{cr}}$ and instability mode shapes.
+- **API & 3D Harmonic Animation (`routers/studies.py`, `VtkResultsViewport.tsx`)**: Added `/studies/modal`, `/studies/buckling`, `/mode-shapes/{key}/mode/{i}`, and live sinusoidal mode-shape animation in VTK.js.
+
+## [0.6.7-alpha] - 2026-12-30 — Phase 4.6.5: Scientific Post-Processing, Structural Reactions, Synced Compare & `.topologic.zip`
+
+### Added
+- **Scientific Stress/Strain Fields (`postprocess.py`, `vtk_xml.py`, `ViewportHost.tsx`)**: Added principal stresses ($\sigma_1 \ge \sigma_2 \ge \sigma_3$), Tresca max shear, equivalent strain ($\varepsilon_{\text{eq}}$), unaveraged element-peak Von Mises stress, field histogram endpoint, and `A → B` path-plot sampling with Recharts (`ScientificPostCard.tsx`).
+- **Structural Reactions `Rx..Mz` & Static Equilibrium Validation (`reactions.py`, `ReactionsTableCard.tsx`, `LoadGlyphs3D.tsx`)**: Unique DOF-partitioned nodal reaction recovery per support and support set, global + local coordinate-frame projections, `Passed`/`Warning`/`Failed` static equilibrium residuals & diagnostics, 3D reaction force arrows & moment rings, click-to-locate support, CSV export (`/reactions.csv`), and **5 automated verification benchmarks**.
+- **Synchronized Compare, HTML Report & `.topologic.zip` (`project_bundle.py`, `ProjectSelector.tsx`, `ExportToolbar.tsx`)**: Dual-job synchronized Split Compare with unified locked color scale, self-contained printable HTML engineering report (`/report.html`), and portable `.topologic.zip` project save/load endpoints.
+
+## [0.6.6-alpha] - 2026-12-30 — Phase 4.6.4: Advanced Boundary Conditions, Support Sets, Symmetry & Gravity
+
+### Added
+- **Advanced Supports, Local Frames & Vertex Picking (`boundary.py`, `boundary_conditions.py`, `R3fSetupViewport.tsx`, `Step2FixedFaces.tsx`)**: Added `SupportType.ROLLER`, `SupportType.SYMMETRY` ($u_n = 0$ free tangential slip), `SupportType.PINNED`, `PointProximitySelector` (vertex/point 3D picking with CAD coordinate transform), `LocalCoordinateFrame`, and `support_set_name` grouping.
+- **Gravity / Self-Weight & Load Combinations (`boundary.py`, `static_fem_solver.py`, `Step3AppliedLoads.tsx`, `StudyBuilderPanel.tsx`)**: Added volumetric `GravityLoad` conserving total weight $\rho V \mathbf{a}$ and exact linear superposition `LoadCombination` evaluation across static FEM studies.
+
+## [0.6.5-alpha] - 2026-12-30 — Phase 4.6.3: Custom Material Editor, Expanded Library & FDM Orthotropy
+
+### Added
+- **Expanded 12-Material Library & Metadata (`materials.py`, `GET /api/v1/materials`)**: Added `ABS`, `ASA`, `Nylon PA12`, `PETG-CF`, `Tough Resin (SLA)`, `Stainless 304`, and `Aluminum 7075-T6` alongside enriched `provenance`, `cost_per_kg`, `fatigue_endurance_limit`, and `fatigue_basquin_slope`.
+- **Transversely Isotropic FDM Orthotropy & Per-Region Overrides (`elasticity.py`, `postprocess.py`, `static_fem_solver.py`)**: Implemented SPD 6×6 transversely isotropic constitutive matrix (`X`/`Y`/`Z` layer stacking), conservative inter-layer safety factor, and optional `region_materials` stiffness overrides.
+- **Custom Material Editor UI (`MaterialEditorCard.tsx`)**: Added create/edit/save/validate custom materials library (`localStorage`), JSON import/export, and FDM orthotropy toggles in both Simple and Advanced modes.
+
+## [0.6.4-alpha] - 2026-12-30 — Phase 4.6.2: Local Mesh Refinement, 3D Quality Map & Convergence Studies
+
+### Added
+- **Local Mesh Refinement Fields (`gmsh_cli_mesher.py`, `MeshingPanel.tsx`)**: Added `LocalRefinementZone` (`sphere`, `face_region`, `curvature_features`) emitting Gmsh `Distance`/`Threshold`/`Min` background fields and `MeshSizeFromCurvature` directives (`Point(100000+)` tag range), plus `GET /api/v1/projects/{id}/geometries/{gid}/mesh-estimate` surfaced in Simple Mode.
+- **3D Mesh Quality Map & Histograms (`diagnostics.py`, `vtk_xml.py`, `MeshQualityCard.tsx`, `ViewportHost.tsx`)**: Added per-element and nodal-projected `scaled_jacobian`, `aspect_ratio`, and `element_size` arrays, `GET /api/v1/meshes/{id}/quality` (percentiles + histograms + poor element count), `GET /api/v1/meshes/{id}/quality.vtp`, and interactive VTK.js 3D quality overlay toggle with Recharts histograms.
+- **1-Click Mesh Convergence Studies (`run_mesh_convergence.py`, `POST /studies/fem/convergence`, `MeshConvergencePanel.tsx`)**: Sequentially solves Coarse → Medium → Fine levels, computes relative displacement/energy/stress changes, plots convergence vs. DOFs in Recharts, and flags suspected mesh-dependent stress singularities.
+
+## [0.6.3-alpha] - 2026-12-30 — Phase 4.6.1: Numerical Reliability, Pre-Flight Diagnostics, H8 B-bar & HEX20
+
+### Added
+- **SVD Rigid-Body Mechanism Detector & Pre-Flight Diagnostics (`diagnostics.py`, `POST /studies/fem/preflight`)**:
+  - Connected-component graph check + scaled SVD rank audit over the 6 rigid-body modes per component (catching collinear supports and floating islands before stiffness assembly).
+  - Pre-Flight report checking mesh Scaled Jacobian, aspect ratio, unit scale, near-incompressible locking (`ν > 0.45`), non-zero loads, rigid-body stability, DOF count, estimated RAM, and recommended solver (`direct_splu` vs `pcg_pyamg`), surfaced in the Wizard (`preflight-btn` / `preflight-panel`).
+- **Anti-Locking `H8` B-Bar & Quadratic `HEX20` (`C3D20`) Formulations (`elasticity.py`, `voxel_mesher.py`, `postprocess.py`, `boundary_conditions.py`, `vtk_xml.py`)**:
+  - Selective-dilatation **`H8` B-bar** formulation enabled by default (`H8Formulation.B_BAR` / `STANDARD`), eliminating volumetric locking in bending and near-incompressible parts.
+  - Pure-NumPy 20-node Serendipity **`HEX20`** mesher (canonical VTK cell type `25` / Abaqus `C3D20`), $3\times 3\times 3$ Gauss stiffness integration, consistent `Q8` face tractions (`-1/12` corners / `+1/3` midsides), and $2\times 2\times 2$ Gauss nodal stress recovery.
+- **Solver Telemetry & Reproducibility (`linear_solvers.py`, `static_fem_solver.py`, UI)**:
+  - Persists and renders `SolverTelemetry` (`solver_used`, `element_type`, `h8_formulation`, `free_dofs`, `iterations`, `relative_residual`, `condition_estimate`, `solve_time_ms`, and `engine_version`) in `GET /jobs/{id}/fem-summary`, Wizard collapsible panel, and Advanced Mode FEM Summary.
+
 ## [0.6.2-alpha] - 2026-11-30 — Structural Reactions & Equilibrium Validation Added to Phase 4.6 Plan
 
 ### Added

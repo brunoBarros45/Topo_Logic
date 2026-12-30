@@ -6,13 +6,17 @@ import {
   useGeometriesQuery,
   useJobsQuery,
   useMaterialsQuery,
+  useMeshConvergenceMutation,
   useMeshesQuery,
   useSubmitFemMutation,
   useSubmitTopOptMutation,
 } from "@/api/queries";
+import { MaterialEditorCard } from "@/features/materials/MaterialEditorCard";
+import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
 import type {
   DesignZoneType,
   FilterKind,
+  H8Formulation,
   OptimizerKind,
   SolverKind,
 } from "@/api/types";
@@ -58,6 +62,7 @@ export function StudyBuilderPanel() {
   const meshesQuery = useMeshesQuery(activeProjectId);
   const jobsQuery = useJobsQuery(activeProjectId);
 
+  const convergenceMutation = useMeshConvergenceMutation(activeProjectId);
   const femMutation = useSubmitFemMutation(activeProjectId);
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
   const cancelMutation = useCancelJobMutation(activeProjectId);
@@ -131,6 +136,7 @@ export function StudyBuilderPanel() {
     const coreRelativeDensity = s.infillPercent / 100;
     const shellFraction = infillEst?.shellFraction ?? 0;
 
+    const orthoPayload = s.orthotropy.enabled ? s.orthotropy : null;
     const materialPayload = s.useCustomMaterial
       ? {
           name: s.customMaterial.name,
@@ -141,12 +147,18 @@ export function StudyBuilderPanel() {
           relative_density: coreRelativeDensity,
           shell_fraction: shellFraction,
           infill_pattern: s.infillPattern,
+          provenance: s.customMaterial.provenance,
+          cost_per_kg: s.customMaterial.cost_per_kg,
+          fatigue_endurance_limit: s.customMaterial.fatigue_endurance_limit,
+          fatigue_basquin_slope: s.customMaterial.fatigue_basquin_slope,
+          orthotropy: orthoPayload,
         }
       : {
           preset_id: s.materialPresetId,
           relative_density: coreRelativeDensity,
           shell_fraction: shellFraction,
           infill_pattern: s.infillPattern,
+          orthotropy: orthoPayload,
         };
 
     const plainRegions = s.regions.map(({ id, name, selector }) => ({
@@ -165,11 +177,13 @@ export function StudyBuilderPanel() {
       load_cases: s.loadCases,
       element_type: activeMesh.element_type,
       solver_kind: s.solverKind,
+      h8_formulation: s.h8Formulation,
       section_band: compileSectionBand(
         s.bandSection,
         activeGeometry?.diagnostics.bounds ?? null,
       ),
       soft_springs: s.softSprings,
+      load_combinations: s.loadCombinations,
     };
 
     if (s.studyMode === "static_fem") {
@@ -260,6 +274,25 @@ export function StudyBuilderPanel() {
           </div>
         </div>
 
+        {activeMesh?.element_type === "H8" && (
+          <div>
+            <div className="flex items-center gap-1 mb-0.5">
+              <Label htmlFor={`${solverId}-h8`} className="mb-0">
+                {t("h8FormulationLabel")}
+              </Label>
+              <HelpTip topic={t("h8FormulationLabel")} text={t("helpH8Formulation")} />
+            </div>
+            <NativeSelect
+              id={`${solverId}-h8`}
+              value={s.h8Formulation}
+              onChange={(e) => s.setH8Formulation(e.target.value as H8Formulation)}
+            >
+              <option value="b_bar">B-bar (Anti-locking)</option>
+              <option value="standard">Standard (2×2×2 Gauss)</option>
+            </NativeSelect>
+          </div>
+        )}
+
         <div>
           <Label htmlFor={matId}>{t("materialPreset")}</Label>
           <NativeSelect
@@ -274,6 +307,8 @@ export function StudyBuilderPanel() {
             ))}
           </NativeSelect>
         </div>
+
+        <MaterialEditorCard />
       </Card>
 
       <BandSectionCard />
@@ -503,10 +538,25 @@ export function StudyBuilderPanel() {
             />
           </div>
 
+          <div className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1.5 text-[11px]">
+            <div className="flex items-center gap-1">
+              <span>{t("gravityLabel")}</span>
+              <HelpTip topic={t("gravityLabel")} text={t("helpGravity")} />
+            </div>
+            <Switch
+              checked={s.loadCases[0]?.loads.some((ld) => ld.kind === "gravity") ?? false}
+              onCheckedChange={(checked) => s.toggleGravityLoad(checked, "-Z")}
+              aria-label={t("gravityLabel")}
+            />
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {s.supports.map((sup, i) => (
               <Badge key={`${sup.region_id}-${i}`} variant="success">
-                <span>Fix: {sup.region_id}</span>
+                <span>
+                  {sup.support_type}: {sup.region_id}
+                  {sup.support_set_name ? ` [${sup.support_set_name}]` : ""}
+                </span>
                 <button
                   type="button"
                   onClick={() => s.removeSupport(i)}
@@ -525,7 +575,9 @@ export function StudyBuilderPanel() {
                       ? `F[${ld.force_vector.join(",")}]`
                       : ld.kind === "torque"
                         ? `T=${ld.torque_magnitude.toFixed(1)}`
-                        : `P=${ld.magnitude}`}
+                        : ld.kind === "gravity"
+                          ? `g[${ld.acceleration_vector.join(",")}]`
+                          : `P=${ld.magnitude}`}
                   </span>
                   <button
                     type="button"
@@ -539,6 +591,50 @@ export function StudyBuilderPanel() {
               )),
             )}
           </div>
+
+          {s.loadCases.length >= 1 && (
+            <div className="space-y-1 border-t border-[var(--border-subtle)] pt-1.5 text-[10px]">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[var(--text-muted)]">
+                  {t("loadCombinationsTitle")}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-5 px-1.5 text-[10px]"
+                  onClick={() => {
+                    const id = `combo-${s.loadCombinations.length + 1}`;
+                    const factors: [string, number][] = s.loadCases.map((lc, idx) => [
+                      lc.id,
+                      idx === 0 ? 1.2 : 1.6,
+                    ]);
+                    s.addLoadCombination({ id, name: `Combo ${s.loadCombinations.length + 1}`, factors });
+                  }}
+                >
+                  {t("addCombinationBtn")}
+                </Button>
+              </div>
+              {s.loadCombinations.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1.5 py-0.5 font-mono-tech"
+                >
+                  <span>
+                    {c.name}: {c.factors.map(([lid, f]) => `${f}×${lid}`).join(" + ")}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Remove combination"
+                    className="text-red-400 cursor-pointer"
+                    onClick={() => s.removeLoadCombination(c.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {s.studyMode === "topology_optimization" && (
@@ -688,6 +784,92 @@ export function StudyBuilderPanel() {
       {activeError && (
         <div role="alert" className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[11px] text-red-400">
           {activeError.message}
+        </div>
+      )}
+
+      {s.studyMode === "static_fem" && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="flex-1 text-xs"
+              disabled={
+                !activeMesh ||
+                !activeGeometryId ||
+                (s.supports.length === 0 &&
+                  !(s.bandSection.enabled && s.bandSection.fixLowerCap) &&
+                  !s.softSprings) ||
+                s.loadCases.every((lc) => lc.loads.length === 0) ||
+                convergenceMutation.isPending
+              }
+              onClick={() => {
+                if (!activeMesh || !activeGeometryId) return;
+                const matchedMat =
+                  (materialsQuery.data ?? []).find((m) => m.id === s.materialPresetId) ?? null;
+                const infillEst =
+                  activeGeometry && matchedMat
+                    ? computeInfillEstimate({
+                        volume: activeGeometry.diagnostics.volume,
+                        surfaceArea: activeGeometry.diagnostics.surface_area,
+                        unitSystem: s.unitSystem,
+                        densityKgM3: matchedMat.density_kg_m3,
+                        youngsModulus: matchedMat.youngs_modulus,
+                        yieldStrength: matchedMat.yield_strength,
+                        infillPercent: s.infillPercent,
+                        shellThicknessMm: s.shellThicknessMm,
+                        pattern: s.infillPattern,
+                      })
+                    : null;
+                void convergenceMutation.mutateAsync({
+                  geometry_id: activeGeometryId,
+                  unit_system: s.unitSystem,
+                  material: {
+                    preset_id: s.materialPresetId,
+                    relative_density: s.infillPercent / 100,
+                    shell_fraction: infillEst?.shellFraction ?? 0,
+                    infill_pattern: s.infillPattern,
+                  },
+                  regions: s.regions.map(({ id, name, selector }) => ({
+                    id,
+                    name,
+                    selector,
+                  })),
+                  supports: s.supports,
+                  load_cases: s.loadCases,
+                  element_type: activeMesh.element_type,
+                  solver_kind: s.solverKind,
+                  h8_formulation: s.h8Formulation,
+                  section_band: compileSectionBand(
+                    s.bandSection,
+                    activeGeometry?.diagnostics.bounds ?? null,
+                  ),
+                  soft_springs: s.softSprings,
+                  qualities: ["coarse", "medium", "fine"],
+                });
+              }}
+              data-testid="study-convergence-btn"
+            >
+              <span>
+                {convergenceMutation.isPending
+                  ? t("convergenceRunning")
+                  : t("convergenceBtn")}
+              </span>
+            </Button>
+            <HelpTip topic={t("convergenceBtn")} text={t("helpConvergence")} />
+          </div>
+          {convergenceMutation.isError && (
+            <div
+              role="alert"
+              className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] text-red-400"
+            >
+              {convergenceMutation.error.message}
+            </div>
+          )}
+          {convergenceMutation.data && (
+            <MeshConvergencePanel report={convergenceMutation.data} />
+          )}
         </div>
       )}
 

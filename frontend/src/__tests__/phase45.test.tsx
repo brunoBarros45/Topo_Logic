@@ -135,11 +135,11 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.2a0",
+              version: "0.6.12a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
-              supported_elements: ["H8", "C3D4", "C3D10"],
+              supported_elements: ["H8", "HEX20", "C3D4", "C3D10"],
             }),
           };
         }
@@ -170,12 +170,12 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     vi.unstubAllGlobals();
   });
 
-  it("starts with empty selection, omits compareJobId, and clears activeJobId when geometry changes", () => {
+  it("starts with empty selection, null compareJobId, and clears activeJobId when geometry changes", () => {
     const initial = useWorkspaceStore.getState();
     expect(initial.activeGeometryId).toBeNull();
     expect(initial.activeMeshId).toBeNull();
     expect(initial.activeJobId).toBeNull();
-    expect("compareJobId" in initial).toBe(false);
+    expect(initial.compareJobId).toBeNull();
 
     initial.setActiveGeometryId("geom-1");
     initial.setActiveMeshId("mesh-1");
@@ -432,5 +432,71 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
     expect(denseSummary.samplePoints.length).toBe(120);
     expect(Math.min(...xsDense)).toBeLessThan(1.0);
     expect(Math.max(...xsDense)).toBeGreaterThan(99.0);
+  });
+
+  it("defaults H8 formulation to anti-locking B-bar and allows toggling to standard", () => {
+    const store = useStudyBuilderStore.getState();
+    expect(store.h8Formulation).toBe("b_bar");
+    store.setH8Formulation("standard");
+    expect(useStudyBuilderStore.getState().h8Formulation).toBe("standard");
+    store.setH8Formulation("b_bar");
+    expect(useStudyBuilderStore.getState().h8Formulation).toBe("b_bar");
+  });
+
+  it("toggles 3D mesh quality map metric and resets overlay on geometry switch", () => {
+    const ws = useWorkspaceStore.getState();
+    ws.setMeshQualityMapActive(true);
+    ws.setMeshQualityMetric("aspect_ratio");
+    expect(useWorkspaceStore.getState().meshQualityMapActive).toBe(true);
+    expect(useWorkspaceStore.getState().meshQualityMetric).toBe("aspect_ratio");
+    ws.setActiveGeometryId("geom-next");
+    expect(useWorkspaceStore.getState().meshQualityMapActive).toBe(false);
+  });
+
+  it("supports FDM orthotropy configuration and custom material library persistence", () => {
+    const store = useStudyBuilderStore.getState();
+    store.setOrthotropy({ enabled: true, layer_axis: "X", e_interlayer_ratio: 0.55 });
+    expect(useStudyBuilderStore.getState().orthotropy.enabled).toBe(true);
+    expect(useStudyBuilderStore.getState().orthotropy.layer_axis).toBe("X");
+    store.setCustomMaterialField("name", "My Custom PETG");
+    store.saveCustomMaterialToLibrary();
+    expect(
+      useStudyBuilderStore
+        .getState()
+        .customMaterialsLibrary.some((m) => m.name === "My Custom PETG"),
+    ).toBe(true);
+    store.setOrthotropy({ enabled: false, layer_axis: "Z", e_interlayer_ratio: 0.65 });
+  });
+
+  it("toggles volumetric gravity load and manages load combinations", () => {
+    const store = useStudyBuilderStore.getState();
+    store.toggleGravityLoad(true, "-Z");
+    expect(
+      useStudyBuilderStore.getState().loadCases[0].loads.some((l) => l.kind === "gravity"),
+    ).toBe(true);
+    store.addLoadCombination({ id: "c-1", name: "Combo 1", factors: [["lc-1", 1.5]] });
+    expect(useStudyBuilderStore.getState().loadCombinations.length).toBe(1);
+    store.removeLoadCombination("c-1");
+    expect(useStudyBuilderStore.getState().loadCombinations.length).toBe(0);
+    store.toggleGravityLoad(false);
+    expect(
+      useStudyBuilderStore.getState().loadCases[0].loads.some((l) => l.kind === "gravity"),
+    ).toBe(false);
+  });
+
+  it("controls 3D reaction glyphs, scientific fields, and synchronized compare scale", () => {
+    const pp = usePostProcessStore.getState();
+    pp.setShowReactions(false);
+    pp.setReactionScale(1.8);
+    pp.setScalarField("tresca_shear");
+    pp.setLockCompareScale(false);
+    expect(usePostProcessStore.getState().showReactions).toBe(false);
+    expect(usePostProcessStore.getState().reactionScale).toBeCloseTo(1.8);
+    expect(usePostProcessStore.getState().scalarField).toBe("tresca_shear");
+    expect(usePostProcessStore.getState().lockCompareScale).toBe(false);
+    pp.setShowReactions(true);
+    pp.setReactionScale(1.0);
+    pp.setScalarField("von_mises");
+    pp.setLockCompareScale(true);
   });
 });

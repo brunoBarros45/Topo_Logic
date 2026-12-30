@@ -13,16 +13,20 @@ from topo_logic.domain.boundary import (
     BoundingBoxSelector,
     CadFaceTagSelector,
     ForceLoad,
+    GravityLoad,
     LoadCase,
     PlaneSelector,
+    PointProximitySelector,
     PressureLoad,
     SupportBC,
+    SupportType,
     SurfacePatchSelector,
     TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import DomainValidationError, UnderconstrainedModelError
 from topo_logic.domain.geometry import ElementType
+from topo_logic.domain.materials import IsotropicMaterial
 from topo_logic.domain.study import SectionBandConfig
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
 
@@ -184,12 +188,37 @@ def resolve_regions(
             else:
                 # Guarantee a deterministic fallback match when mesh is coarser than search_radius
                 surf_indices = np.array([int(np.argmin(dists))], dtype=np.int32)
-            face_source = (
-                mesh.surface_face_nodes[surf_indices]
-                if mesh.surface_face_nodes is not None
-                else tris[surf_indices]
-            )
-            node_indices = np.unique(face_source.ravel()).astype(np.int32)
+            if (
+                mesh.element_type is ElementType.HEX20
+                and mesh.surface_quads is not None
+                and mesh.surface_tri_to_quad is not None
+                and len(surf_indices) > 0
+            ):
+                q_ids = np.unique(mesh.surface_tri_to_quad[surf_indices])
+                node_indices = np.unique(mesh.surface_quads[q_ids].ravel()).astype(np.int32)
+            else:
+                face_source = (
+                    mesh.surface_face_nodes[surf_indices]
+                    if mesh.surface_face_nodes is not None
+                    else tris[surf_indices]
+                )
+                node_indices = np.unique(face_source.ravel()).astype(np.int32)
+        elif isinstance(sel, PointProximitySelector):
+            if len(nodes) == 0:
+                node_indices = np.empty(0, dtype=np.int32)
+            else:
+                node_tree = cKDTree(nodes)
+                hits = node_tree.query_ball_point(
+                    np.asarray(sel.points, dtype=np.float64), sel.radius
+                )
+                collected: list[int] = []
+                for h_list in hits:
+                    collected.extend(h_list)
+                if not collected:
+                    _, nearest_ids = node_tree.query(np.asarray(sel.points, dtype=np.float64))
+                    collected = np.atleast_1d(nearest_ids).astype(int).tolist()
+                node_indices = np.unique(np.asarray(collected, dtype=np.int32))
+            surf_indices = np.empty(0, dtype=np.int32)
         else:
             raise DomainValidationError(f"Unsupported selector type in region '{region.id}'.")
 
@@ -208,24 +237,61 @@ def resolve_regions(
     return resolved
 
 
+def _resolve_support_normal_axis(
+    support: SupportBC,
+    region_def: BoundaryRegion | None,
+) -> int:
+    """Resolve dominant Cartesian normal axis index (0=X, 1=Y, 2=Z) for roller/symmetry."""
+    if support.normal_axis is not None:
+        return int(np.argmax(np.abs(np.asarray(support.normal_axis, dtype=np.float64))))
+    if region_def is not None:
+        sel = region_def.selector
+        if isinstance(sel, PlaneSelector):
+            return int(np.argmax(np.abs(np.asarray(sel.normal, dtype=np.float64))))
+        if isinstance(sel, SurfacePatchSelector):
+            mean_n = np.mean(np.asarray(sel.sample_normals, dtype=np.float64), axis=0)
+            if float(np.linalg.norm(mean_n)) > 1e-12:
+                return int(np.argmax(np.abs(mean_n)))
+    return int(np.argmax(np.asarray(support.restrained_dofs, dtype=np.int32)))
+
+
 def extract_dirichlet_dofs(
     mesh: VolumeMeshData,
     resolved_regions: dict[str, ResolvedRegion],
     supports: tuple[SupportBC, ...],
     *,
     allow_underconstrained: bool = False,
+    regions: tuple[BoundaryRegion, ...] = (),
 ) -> tuple[NDArray[np.int32], NDArray[np.float64]]:
     """Map SupportBC definitions into unique restrained DOF indices and prescribed values."""
+    region_defs = {r.id: r for r in regions}
     dof_values: dict[int, float] = {}
     restrained_axes = [False, False, False]
 
     for support in supports:
         region = resolved_regions[support.region_id]
+        if support.support_type in (SupportType.ROLLER, SupportType.SYMMETRY):
+            norm_axis = _resolve_support_normal_axis(
+                support, region_defs.get(support.region_id)
+            )
+            restrained_axes[norm_axis] = True
+            dofs = 3 * region.node_indices + norm_axis
+            for dof in dofs:
+                dof_values[int(dof)] = 0.0
+            continue
+
+        if support.support_type is SupportType.PINNED:
+            active_dofs = (True, True, True)
+            presc_vals = (0.0, 0.0, 0.0)
+        else:
+            active_dofs = support.restrained_dofs
+            presc_vals = support.prescribed_displacement
+
         for axis in range(3):
-            if not support.restrained_dofs[axis]:
+            if not active_dofs[axis]:
                 continue
             restrained_axes[axis] = True
-            val = float(support.prescribed_displacement[axis])
+            val = float(presc_vals[axis])
             dofs = 3 * region.node_indices + axis
             for dof in dofs:
                 dof_values[int(dof)] = val
@@ -323,16 +389,67 @@ def project_out_rigid_body_modes(
     return np.asarray(vec - q_basis @ (q_basis.T @ vec), dtype=np.float64)
 
 
+def _apply_gravity_load(
+    mesh: VolumeMeshData,
+    material: IsotropicMaterial | None,
+    acceleration_vector: tuple[float, float, float],
+    f_ext: NDArray[np.float64],
+) -> None:
+    """Distribute exact body weight rho * V_e * a equally across element corner nodes."""
+    if material is None:
+        raise DomainValidationError("GravityLoad requires material density to be supplied.")
+    if len(mesh.elements) == 0:
+        return
+    accel = np.asarray(acceleration_vector, dtype=np.float64)
+    rho = float(material.density)
+    n_elem = len(mesh.elements)
+
+    if (
+        mesh.element_type in (ElementType.H8, ElementType.HEX20)
+        and mesh.voxel_pitch is not None
+    ):
+        hx, hy, hz = mesh.voxel_pitch
+        elem_vols = np.full(n_elem, hx * hy * hz, dtype=np.float64)
+        corner_nodes = mesh.elements[:, :8]
+    elif mesh.element_type in (ElementType.C3D4, ElementType.C3D10):
+        c = mesh.nodes[mesh.elements[:, :4]]
+        det = np.einsum(
+            "ij,ij->i", c[:, 1] - c[:, 0], np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 0])
+        )
+        elem_vols = np.abs(det) / 6.0
+        corner_nodes = mesh.elements[:, :4]
+    else:
+        c = mesh.nodes[mesh.elements[:, :8]]
+        v01 = c[:, 1] - c[:, 0]
+        v03 = c[:, 3] - c[:, 0]
+        v04 = c[:, 4] - c[:, 0]
+        elem_vols = np.abs(np.einsum("ij,ij->i", v01, np.cross(v03, v04)))
+        corner_nodes = mesh.elements[:, :8]
+
+    k = corner_nodes.shape[1]
+    nodal_w = (rho * elem_vols / k)[:, None] * accel[None, :]  # (n_elem, 3)
+    for local_idx in range(k):
+        nids = corner_nodes[:, local_idx]
+        np.add.at(f_ext, 3 * nids, nodal_w[:, 0])
+        np.add.at(f_ext, 3 * nids + 1, nodal_w[:, 1])
+        np.add.at(f_ext, 3 * nids + 2, nodal_w[:, 2])
+
+
 def assemble_load_vector(
     mesh: VolumeMeshData,
     resolved_regions: dict[str, ResolvedRegion],
     load_case: LoadCase,
+    *,
+    material: IsotropicMaterial | None = None,
 ) -> NDArray[np.float64]:
     """Assemble global nodal load vector f_ext using tributary-area surface integration."""
     ndof = 3 * len(mesh.nodes)
     f_ext = np.zeros(ndof, dtype=np.float64)
 
     for load in load_case.loads:
+        if isinstance(load, GravityLoad):
+            _apply_gravity_load(mesh, material, load.acceleration_vector, f_ext)
+            continue
         region = resolved_regions[load.region_id]
         if isinstance(load, ForceLoad):
             _apply_force_load(mesh, region, np.asarray(load.force_vector, dtype=np.float64), f_ext)
@@ -351,12 +468,12 @@ def assemble_load_vector(
 def _extract_consistent_face_patches(
     mesh: VolumeMeshData,
     tri_idx: NDArray[np.int32],
-) -> list[tuple[NDArray[np.int32], NDArray[np.float64]]]:
-    """Return (node_groups (M, K), outward_area_vectors (M, 3)) for consistent traction."""
+) -> list[tuple[NDArray[np.int32], NDArray[np.float64], NDArray[np.float64]]]:
+    """Return (node_groups (M, K), outward_area_vectors (M, 3), nodal_weights (K,))."""
     if len(tri_idx) == 0:
         return []
 
-    patches: list[tuple[NDArray[np.int32], NDArray[np.float64]]] = []
+    patches: list[tuple[NDArray[np.int32], NDArray[np.float64], NDArray[np.float64]]] = []
 
     if mesh.element_type is ElementType.C3D10 and mesh.surface_face_nodes is not None:
         t6 = mesh.surface_face_nodes[tri_idx]
@@ -365,12 +482,14 @@ def _extract_consistent_face_patches(
         p2 = mesh.nodes[t6[:, 2]]
         area_vecs = 0.5 * np.cross(p1 - p0, p2 - p0)
         # Consistent quadratic T6 shape-function integral: 0 on corners, 1/3 area on midsides
-        patches.append((t6[:, 3:6], area_vecs))
+        patches.append(
+            (t6[:, 3:6], area_vecs, np.full(3, 1.0 / 3.0, dtype=np.float64))
+        )
         return patches
 
     remaining_tris = tri_idx
     if (
-        mesh.element_type is ElementType.H8
+        mesh.element_type in (ElementType.H8, ElementType.HEX20)
         and mesh.surface_quads is not None
         and mesh.surface_tri_to_quad is not None
     ):
@@ -386,7 +505,18 @@ def _extract_consistent_face_patches(
             quad_area_vecs = 0.5 * (
                 np.cross(q1 - q0, q2 - q0) + np.cross(q2 - q0, q3 - q0)
             )
-            patches.append((quad_nodes, quad_area_vecs))
+            if mesh.element_type is ElementType.HEX20 and quad_nodes.shape[1] == 8:
+                # Consistent Serendipity Q8 traction weights: -1/12 corners, +1/3 midsides
+                w8 = np.array(
+                    [-1.0 / 12.0, -1.0 / 12.0, -1.0 / 12.0, -1.0 / 12.0,
+                     1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0],
+                    dtype=np.float64,
+                )
+                patches.append((quad_nodes, quad_area_vecs, w8))
+            else:
+                patches.append(
+                    (quad_nodes[:, :4], quad_area_vecs, np.full(4, 0.25, dtype=np.float64))
+                )
             in_complete = np.isin(quad_ids, complete_quads)
             remaining_tris = tri_idx[~in_complete]
 
@@ -395,7 +525,9 @@ def _extract_consistent_face_patches(
         p0 = mesh.nodes[tris[:, 0]]
         p1 = mesh.nodes[tris[:, 1]]
         p2 = mesh.nodes[tris[:, 2]]
-        patches.append((tris, 0.5 * np.cross(p1 - p0, p2 - p0)))
+        patches.append(
+            (tris, 0.5 * np.cross(p1 - p0, p2 - p0), np.full(3, 1.0 / 3.0, dtype=np.float64))
+        )
 
     return patches
 
@@ -408,18 +540,16 @@ def _apply_force_load(
 ) -> None:
     patches = _extract_consistent_face_patches(mesh, region.surface_triangle_indices)
     if patches:
-        patch_areas = [np.linalg.norm(area_vecs, axis=1) for _, area_vecs in patches]
+        patch_areas = [np.linalg.norm(area_vecs, axis=1) for _, area_vecs, _ in patches]
         total_area = float(sum(float(np.sum(a)) for a in patch_areas))
         if total_area > 0.0:
-            for (node_groups, _), areas in zip(patches, patch_areas, strict=True):
-                nodes_per_face = float(node_groups.shape[1])
-                nodal_weights = (
-                    (areas / (nodes_per_face * total_area))[:, None] * force_vector[None, :]
-                )
+            for (node_groups, _, col_w), areas in zip(patches, patch_areas, strict=True):
+                area_share = areas / total_area
                 for col in range(node_groups.shape[1]):
-                    np.add.at(f_ext, 3 * node_groups[:, col], nodal_weights[:, 0])
-                    np.add.at(f_ext, 3 * node_groups[:, col] + 1, nodal_weights[:, 1])
-                    np.add.at(f_ext, 3 * node_groups[:, col] + 2, nodal_weights[:, 2])
+                    nw = (area_share * col_w[col])[:, None] * force_vector[None, :]
+                    np.add.at(f_ext, 3 * node_groups[:, col], nw[:, 0])
+                    np.add.at(f_ext, 3 * node_groups[:, col] + 1, nw[:, 1])
+                    np.add.at(f_ext, 3 * node_groups[:, col] + 2, nw[:, 2])
             return
 
     # Fallback when region represents interior nodes without exterior triangles
@@ -443,11 +573,10 @@ def _apply_pressure_load(
             details={"region_id": region.region_id},
         )
 
-    for node_groups, area_vecs in patches:
-        nodes_per_face = float(node_groups.shape[1])
-        # Outward area vector; positive pressure pushes inward (-normal)
-        per_node_force = (-magnitude / nodes_per_face) * area_vecs
+    for node_groups, area_vecs, col_w in patches:
         for col in range(node_groups.shape[1]):
+            # Outward area vector; positive pressure pushes inward (-normal)
+            per_node_force = (-magnitude * col_w[col]) * area_vecs
             np.add.at(f_ext, 3 * node_groups[:, col], per_node_force[:, 0])
             np.add.at(f_ext, 3 * node_groups[:, col] + 1, per_node_force[:, 1])
             np.add.at(f_ext, 3 * node_groups[:, col] + 2, per_node_force[:, 2])
@@ -469,11 +598,19 @@ def _apply_torque_load(
 
     nodal_weights: dict[int, float] = {}
     net_area_vec = np.zeros(3, dtype=np.float64)
-    for node_groups, area_vecs in patches:
+    for node_groups, area_vecs, col_w in patches:
         areas = np.linalg.norm(area_vecs, axis=1)
         net_area_vec += np.sum(area_vecs, axis=0)
-        share = areas / float(node_groups.shape[1])
-        for col in range(node_groups.shape[1]):
+        # Use strictly positive weights for polar moment integration (midsides on Q8)
+        eff_cols: tuple[int, ...]
+        if node_groups.shape[1] == 8 and np.any(col_w < 0.0):
+            eff_cols = (4, 5, 6, 7)
+            eff_w = 0.25
+        else:
+            eff_cols = tuple(range(node_groups.shape[1]))
+            eff_w = 1.0 / float(node_groups.shape[1])
+        share = areas * eff_w
+        for col in eff_cols:
             col_nodes = node_groups[:, col]
             for idx_pos in range(len(col_nodes)):
                 nid = int(col_nodes[idx_pos])

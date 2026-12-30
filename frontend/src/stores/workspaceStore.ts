@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { MeshQuality } from "@/api/types";
+import type { MeshQuality, MeshQualityMetricKey } from "@/api/types";
 import type { Locale } from "@/i18n/translations";
 
 export type ThemeMode = "dark" | "light" | "system";
@@ -64,10 +64,13 @@ export interface WorkspaceState {
   activeGeometryId: string | null;
   activeMeshId: string | null;
   activeJobId: string | null;
+  compareJobId: string | null;
   uiMode: UiMode;
   wizardStep: WizardStep;
   meshQuality: MeshQuality;
   showMeshOverlay: boolean;
+  meshQualityMapActive: boolean;
+  meshQualityMetric: MeshQualityMetricKey;
   sidebarTab: SidebarTab;
   viewportMode: ViewportMode;
   cameraSyncEnabled: boolean;
@@ -79,10 +82,13 @@ export interface WorkspaceState {
   setActiveGeometryId: (geometryId: string | null) => void;
   setActiveMeshId: (meshId: string | null) => void;
   setActiveJobId: (jobId: string | null) => void;
+  setCompareJobId: (jobId: string | null) => void;
   setUiMode: (mode: UiMode) => void;
   setWizardStep: (step: WizardStep) => void;
   setMeshQuality: (quality: MeshQuality) => void;
   setShowMeshOverlay: (show: boolean) => void;
+  setMeshQualityMapActive: (active: boolean) => void;
+  setMeshQualityMetric: (metric: MeshQualityMetricKey) => void;
   setSidebarTab: (tab: SidebarTab) => void;
   setViewportMode: (mode: ViewportMode) => void;
   setCameraSyncEnabled: (enabled: boolean) => void;
@@ -96,10 +102,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   activeGeometryId: null,
   activeMeshId: null,
   activeJobId: null,
+  compareJobId: null,
   uiMode: readInitialUiMode(),
   wizardStep: 1,
   meshQuality: "medium",
   showMeshOverlay: false,
+  meshQualityMapActive: false,
+  meshQualityMetric: "scaled_jacobian",
   sidebarTab: "model",
   viewportMode: "setup",
   cameraSyncEnabled: true,
@@ -113,12 +122,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       activeGeometryId: null,
       activeMeshId: null,
       activeJobId: null,
+      compareJobId: null,
+      meshQualityMapActive: false,
       viewportMode: "setup",
     }),
   setActiveGeometryId: (activeGeometryId) =>
-    set({ activeGeometryId, activeMeshId: null, activeJobId: null }),
+    set({
+      activeGeometryId,
+      activeMeshId: null,
+      activeJobId: null,
+      compareJobId: null,
+      meshQualityMapActive: false,
+    }),
   setActiveMeshId: (activeMeshId) => set({ activeMeshId }),
   setActiveJobId: (activeJobId) => set({ activeJobId }),
+  setCompareJobId: (compareJobId) => set({ compareJobId }),
   setUiMode: (uiMode) => {
     try {
       localStorage.setItem(UI_MODE_STORAGE_KEY, uiMode);
@@ -130,6 +148,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setWizardStep: (wizardStep) => set({ wizardStep }),
   setMeshQuality: (meshQuality) => set({ meshQuality }),
   setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
+  setMeshQualityMapActive: (meshQualityMapActive) => set({ meshQualityMapActive }),
+  setMeshQualityMetric: (meshQualityMetric) => set({ meshQualityMetric }),
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
   setViewportMode: (viewportMode) => set({ viewportMode }),
   setCameraSyncEnabled: (cameraSyncEnabled) => set({ cameraSyncEnabled }),

@@ -20,7 +20,7 @@ def health_check(
     """Return service status, version, execution mode, and enabled 3D capabilities."""
     supported = sorted(fmt.value for fmt in ingest_use_case.supported_formats())
     gmsh_ok = discover_gmsh_executable() is not None
-    supported_elements = ["H8", "C3D4", "C3D10"] if gmsh_ok else ["H8"]
+    supported_elements = ["H8", "HEX20", "C3D4", "C3D10"] if gmsh_ok else ["H8", "HEX20"]
     return HealthResponse(
         status="ok",
         version=__version__,

@@ -12,17 +12,17 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.6.2a0",
+      "version": "0.6.12a0",
       "execution_mode": "local_first",
       "supported_formats": ["obj", "ply", "step", "stl"],
       "gmsh_available": true,
-      "supported_elements": ["H8", "C3D4", "C3D10"]
+      "supported_elements": ["H8", "HEX20", "C3D4", "C3D10"]
     }
     ```
   - Uso clave: tanto el Frontend Web como el Add-In de Fusion 360 consultan este endpoint al arrancar para verificar conectividad y qué formatos 3D acepta el servidor.
 
 ### 1.2. Catálogo de Materiales Isotrópicos
-- `GET /api/v1/materials?unit_system=mm_N_MPa|m_N_Pa` (`200 OK`) — Lista los presets de ingeniería (`steel_aisi_1020`, `aluminum_6061_t6`, `titanium_ti6al4v`, `pla_generic`, `petg_generic`) convertidos automáticamente al sistema de unidades solicitado (`stress_unit`, `density_unit` y referencia `density_kg_m3`).
+- `GET /api/v1/materials?unit_system=mm_N_MPa|m_N_Pa` (`200 OK`) — Lista los 12 presets de ingeniería (`steel_aisi_1020`, `aluminum_6061_t6`, `aluminum_7075_t6`, `stainless_304`, `titanium_ti6al4v`, `pla_generic`, `petg_generic`, `abs_generic`, `asa_generic`, `nylon_pa12`, `petg_cf`, `tough_resin_sla`) con `provenance`, `cost_per_kg` y constantes de fatiga.
 - `GET /api/v1/materials/{material_id}?unit_system=mm_N_MPa|m_N_Pa` (`200 OK` | `404 ErrorEnvelope`)
 
 ### 1.3. Proyectos
@@ -50,13 +50,22 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
 - `GET /api/v1/meshes/{mesh_id}/surface` (`200 OK`) — Devuelve vértices `nodes` y triángulos exteriores `surface_triangles` indexados 1:1 a los nodos volumétricos.
 - `GET /api/v1/meshes/{mesh_id}/surface.glb` (`200 OK`, `model/gltf-binary`) — Superficie exterior en glTF 2.0 binario preservando índices de vértice.
 - `GET /api/v1/meshes/{mesh_id}/surface.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior en `VTK XML PolyData` comprimido con `zlib`.
+- `GET /api/v1/projects/{project_id}/geometries/{geometry_id}/mesh-estimate?element_type=H8|HEX20|C3D4|C3D10&quality=coarse|medium|fine|ultra` (`200 OK`) — Estima el tamaño objetivo (`estimated_element_size`) y cantidad aproximada de elementos antes de mallar.
+- `GET /api/v1/meshes/{mesh_id}/quality` (`200 OK`) — Devuelve `MeshQualityReportResponse` (`scaled_jacobian`, `aspect_ratio`, `element_size`, percentiles `p05`/`p95`, histogramas y conteo/porcentaje de elementos pobres).
+- `GET /api/v1/meshes/{mesh_id}/quality.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior con métricas nodales proyectadas (`scaled_jacobian`, `aspect_ratio`, `element_size`) para el Mapa de Calidad 3D en `VTK.js`.
+- `POST /api/v1/projects/{project_id}/studies/fem/convergence` (`200 OK`) — Ejecuta un estudio de convergencia de malla secuencial (`coarse` → `medium` → `fine`) devolviendo errores relativos y detección de posible singularidad de tensiones.
 
 ### 1.6. Estudios FEM Estáticos Multi-Loadcase, Campos `Float32` y Exportación `.vtp`/`.vtu` (Fases 2, 4 y 4.5)
-- `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias), `regions` (`plane`, `bounding_box`, `triangle_set`, `surface_patch`, `cad_face_tag`), `supports` y `load_cases[]` (`force`, `pressure`, `torque`).
+- `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias + `orthotropy` FDM opcional), `region_materials[]`, `regions` (`plane`, `bounding_box`, `triangle_set`, `surface_patch`, `point_proximity`, `cad_face_tag`), `supports` (`fixed`, `roller`, `symmetry`, `pinned`, `displacement`, `support_set_name`, `local_frame`), `load_cases[]` (`force`, `pressure`, `torque`, `gravity`) y `load_combinations[]`.
 - `GET /api/v1/jobs/{job_id}/fem-summary` (`200 OK`) — Devuelve `FemResultSummaryResponse` con `mesh_id`, compliance, rangos de desplazamiento/Von Mises, factor de seguridad mínimo y chequeo de equilibrio estático por caso de carga.
 - `GET /api/v1/jobs/{job_id}/fields/{load_case_id}?field=displacement|displacement_magnitude|von_mises|safety_factor` (`200 OK`, `application/octet-stream`) — Devuelve buffer binario little-endian `Float32` con headers `X-Topo-Dtype`, `X-Topo-Shape`, `X-Topo-Unit`, `X-Topo-Min`, `X-Topo-Max`.
 - `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior con todos los `PointData` FEM para renderizado interactivo en `VTK.js`.
 - `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}.vtu` (`200 OK`, `application/octet-stream`) — Malla volumétrica completa + resultados nodales en `VTK XML UnstructuredGrid` para ParaView/auditoría externa.
+- `GET /api/v1/jobs/{job_id}/reactions.csv?load_case_id=...` (`200 OK`, `text/csv`) — Exporta reacciones traslacionales/rotacionales globales y locales (`Rx..Mz`) por apoyo y total.
+- `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}/histogram?field=von_mises&bins=16` (`200 OK`) — Histograma de distribución de tensiones/deformaciones nodales.
+- `POST /api/v1/jobs/{job_id}/fem-results/{load_case_id}/path-plot` (`200 OK`) — Muestrea un campo escalar a lo largo de un segmento `A → B`.
+- `GET /api/v1/jobs/{job_id}/report.html` (`200 OK`, `text/html`) — Informe técnico imprimible con telemetría, resultados FEM, tabla de reacciones y estado de equilibrio.
+- `GET /api/v1/projects/{project_id}/export.topologic.zip` (`200 OK`, `application/zip`) y `POST /api/v1/projects/import-bundle` (`201 Created`) — Empaquetado/restauración portátil del proyecto.
 
 ### 1.7. Optimización Topológica 3D, Historial y Artefactos `.vti`/`.vtu`/`.glb`/`.stl` (Fases 3 y 4)
 - `POST /api/v1/projects/{project_id}/studies/topopt` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id` (malla `H8`), `unit_system`, `material`, `regions`, `supports`, `load_cases[]`, `target_volume_fraction`, `penalty`, `filter_kind` (`cone_density` | `heaviside_projection`), `optimizer_kind` (`oc` | `mma`), `stress_constraint` (`enabled`, `max_von_mises`, `p_norm_exponent`, `use_adaptive_scaling`) y `design_zones[]` (`passive_solid` | `passive_void`).

@@ -81,32 +81,32 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 
 ---
 
-## Phase 4.6 — Verifiable CAE Platform & Advanced Structural Solvers (10 Sub-Phases) 📋 Planned
+## Phase 4.6 — Verifiable CAE Platform & Advanced Structural Solvers (10 Sub-Phases) ✅ Done
 
 > **Scope Policy:** Clean ephemeral startup remains default (`--persist-data` opt-in, plus explicit `.topologic.zip` project save/load). **No AI assistants** are included anywhere in `Topo_Logic`. Multi-body nonlinear contact, incremental J2/hyperelastic FEM, transient/PSD dynamics, and thermo-mechanics are deferred to **Phase 6+**.
 
-### Phase 4.6.1 — Numerical Reliability, Pre-Flight Diagnostics & Anti-Locking Formulations
+### Phase 4.6.1 — Numerical Reliability, Pre-Flight Diagnostics & Anti-Locking Formulations ✅ Done
 - Algebraic rigid-body nullspace / mechanism detector per connected component (catching collinear supports and floating islands before assembly).
 - **Pre-Flight Diagnostic Panel**: dimensional audit, minimum Scaled Jacobian, aspect ratio, DOF/memory estimate, and blocking vs. advisory checks.
 - Selective-dilatation **`H8` B-bar** anti-locking formulation, quadratic hexahedral **`HEX20` (`C3D20`)** element with validated Gauss integration, and full solver telemetry (method, iterations, relative residual, condition estimate, reproducible metadata).
 
-### Phase 4.6.2 — Local Mesh Refinement, 3D Quality Map & Convergence Studies
+### Phase 4.6.2 — Local Mesh Refinement, 3D Quality Map & Convergence Studies ✅ Done
 - Local mesh refinement on selected faces, holes/fillets, and spheres of interest via `Gmsh` `Distance` + `Threshold` fields, plus estimated element size in Simple Mode.
 - 3D **Mesh Quality Map** (`Scaled Jacobian`, aspect ratio, element size) and quality histogram prior to solving.
 - 1-click **Mesh Convergence Study** (Coarse → Medium → Fine) plotting energy/displacement/stress relative error and flagging mesh-dependent stress singularities.
 
-### Phase 4.6.3 — Custom Material Editor, Expanded Library & FDM Orthotropy
+### Phase 4.6.3 — Custom Material Editor, Expanded Library & FDM Orthotropy ✅ Done
 - Full UI editor to create, edit, validate, and export/import custom materials with data provenance (*Measured*, *Catalog*, *Estimated*), cost (`$/kg`), and fatigue constants.
 - Expanded library (`ABS`, `ASA`, `Nylon PA12`, `PETG-CF`, `Tough Resin`, `Stainless 304`, `Aluminum 7075-T6`).
 - Transversely isotropic **FDM Orthotropic Material** model (layer orientation `X`/`Y`/`Z`, in-plane vs. inter-layer $E_\parallel / E_\perp$ and $\sigma_{z,\text{layer}}$) + optional per-region material assignment.
 
-### Phase 4.6.4 — Advanced Boundary Conditions, Support Sets, Symmetry & Gravity
+### Phase 4.6.4 — Advanced Boundary Conditions, Support Sets, Symmetry & Gravity ✅ Done
 - Additional supports in Simple & Advanced modes: **Roller / Sliding**, **Symmetry Plane ($u_n = 0$)**, **Pinned / Hinge**, and **Prescribed Displacement**, plus **edge and vertex picking**.
 - Explicit **Support Sets** grouping constraints on faces/regions with **local support coordinate systems** and consistent handling of non-zero prescribed displacements.
 - Volumetric **Gravity / Self-Weight** & linear acceleration loads, plus intuitive multi-loadcase management and **load combinations** across both UI modes.
 - Named **Reusable Selection Sets** shared across FEM and TopOpt studies without re-picking in 3D.
 
-### Phase 4.6.5 — Deep Scientific Post-Processing, Structural Reactions, Synchronized Compare & `.topologic.zip`
+### Phase 4.6.5 — Deep Scientific Post-Processing, Structural Reactions, Synchronized Compare & `.topologic.zip` ✅ Done
 - **Tensor/Scalar Fields & Scientific Views**: **Principal Stresses ($\sigma_1, \sigma_2, \sigma_3$)**, **Max Shear (Tresca)**, **Equivalent Strain ($\varepsilon_{\text{eq}}$)**, explicit **Gauss-point vs. nodal averaged stress** toggle, **Path Plot (`A → B`)**, and stress/strain **Histogram** in Recharts.
 - **Structural Reaction Force & Moment Recovery**:
   - Recover nodal reaction vectors at all restrained DOFs from the solved FEM system (including **prescribed displacements** and multiple boundary conditions).
@@ -118,15 +118,15 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - **Acceptance Criterion & Benchmarks (Reactions)**: recovered reactions must satisfy global force & moment equilibrium within documented tolerances, match analytical solutions (*Cantilever Beam*, *Simply Supported Beam*, *Axially Loaded Bar*, *Symmetric Plate*, *Multiple Loadcases*), and remain consistent under mesh refinement.
 - **Design Comparator & Packaging**: synchronized 2+ design split compare with **unified locked color scale**, explicit **`.topologic.zip`** save/load project bundle, and **Reproducible Technical Report (printable HTML/PDF + CSV)**.
 
-### Phase 4.6.6 — Modal Analysis (Vibrations) & Linear Buckling Stability
+### Phase 4.6.6 — Modal Analysis (Vibrations) & Linear Buckling Stability ✅ Done
 - **3D Modal Analysis ($\mathbf{K}\boldsymbol{\phi} = \omega^2\mathbf{M}\boldsymbol{\phi}$)**: consistent/lumped mass matrix assembly and Lanczos `eigsh` solver returning the first $N$ natural frequencies (Hz), participation factors, and 3D harmonic mode-shape animation.
 - **Linear Euler Buckling ($(\mathbf{K} + \lambda\mathbf{K}_\sigma)\boldsymbol{\phi} = \mathbf{0}$)**: geometric stiffness matrix $\mathbf{K}_\sigma$ from static preload yielding critical load factors $\lambda_{\text{cr}}$ and 3D instability modes clearly separated from linear static results.
 
-### Phase 4.6.7 — High-Cycle Fatigue Analysis (S-N Life & Cumulative Damage)
+### Phase 4.6.7 — High-Cycle Fatigue Analysis (S-N Life & Cumulative Damage) ✅ Done
 - High-cycle fatigue (**Basquin S-N** + endurance limit) supporting pulsating ($R=0$), reversed ($R=-1$), or arbitrary $R$-ratio cycles and multi-block spectra (**Palmgren-Miner damage rule**).
 - Mean-stress corrections (**Goodman**, **Gerber**, **Soderberg**), 3D **Fatigue Life ($\log_{10} N_f$)** and **Fatigue Safety Factor ($n_f$)** contour maps with documented surface-finish and FDM anisotropy assumptions.
 
-### Phase 4.6.8 — Manufacturing Constraints in TopOpt (3D Print & CNC) & Mandatory Re-Validation
+### Phase 4.6.8 — Manufacturing Constraints in TopOpt (3D Print & CNC) & Mandatory Re-Validation ✅ Done
 - **3D SIMP geometric & process constraints**:
   - **Symmetry planes** (1, 2, or 3 mirror planes).
   - **Minimum member thickness** via robust eroded/dilated projection.
@@ -134,11 +134,11 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
   - **Mold draw / CNC tool-access direction** (monotonicity along tool axis).
 - Passive solid/void zones in Simple Mode, explicit separation of **P-norm global constraint vs. true local Von Mises peak**, and **Mandatory FEM Re-Validation** gate before marking an optimized part as *Verified*.
 
-### Phase 4.6.9 — Sensitivity Analysis, Parametric Sweeps & Multi-Objective Optimization (Pareto)
+### Phase 4.6.9 — Sensitivity Analysis, Parametric Sweeps & Multi-Objective Optimization (Pareto) ✅ Done
 - **Parametric & Sensitivity Engine**: automated batch sweeps over infill %, FDM walls, load magnitude/angle, material properties, or band/geometry parameters, producing **Tornado sensitivity charts** and run tables.
 - **Multi-Objective Pareto Explorer**: simultaneous trade-off discovery across **Mass (`g`)**, **Compliance / Stiffness**, **Max Displacement**, **Max Stress**, and **Estimated Cost (`$`)**, presenting an interactive **Pareto frontier** of non-dominated alternatives.
 
-### Phase 4.6.10 — Formal V&V Benchmark Suite, Guided Templates & Batch CLI/API
+### Phase 4.6.10 — Formal V&V Benchmark Suite, Guided Templates & Batch CLI/API ✅ Done
 - **Independent Verification & Validation Suite (`tests/benchmarks/` + UI/CLI V&V Report)**: Kirsch plate with hole ($K_t = 3$), Lamé thick cylinder, Saint-Venant torsion, Euler column buckling, Euler-Bernoulli modal beam, **5 automated reaction & equilibrium benchmarks** (Cantilever, Simply Supported Beam, Axially Loaded Bar, Symmetric Plate, Multiple Loadcases), FD sensitivity checks, and visible **`Verified` / `Experimental` maturity badges** per module.
 - **Guided Engineering Templates** (3D-printed bracket, torsion shaft, slender column, bolted plate).
 - **Reproducible Batch Execution (`topo-logic batch` & REST/JSON)** for scripted studies without any AI layer.

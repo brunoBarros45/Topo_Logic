@@ -5,23 +5,34 @@ import {
   Play,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useMemo, useEffect, useId, useRef } from "react";
+import { useMemo, useEffect, useId, useRef, useState } from "react";
+
+import { apiClient } from "@/api/apiClient";
 
 import {
+  useFemPreflightMutation,
   useFemSummaryQuery,
   useGenerateMeshMutation,
   useGeometriesQuery,
   useHealthQuery,
   useJobsQuery,
   useMaterialsQuery,
+  useMeshConvergenceMutation,
   useMeshesQuery,
   usePromoteTopOptMutation,
   useSubmitFemMutation,
   useSubmitTopOptMutation,
   useTopOptSummaryQuery,
 } from "@/api/queries";
+import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
+import { ParametricParetoPanel } from "@/features/analytics/ParametricParetoPanel";
+import { FatigueAnalysisCard } from "@/features/results/FatigueAnalysisCard";
+import { ModalBucklingCard } from "@/features/results/ModalBucklingCard";
+import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
+import { ScientificPostCard } from "@/features/results/ScientificPostCard";
 import type { ElementType } from "@/api/types";
 import { useJobStream } from "@/api/useJobStream";
 import { Badge } from "@/components/ui/badge";
@@ -69,6 +80,8 @@ export function Step4CalculateResults() {
   const jobsQuery = useJobsQuery(activeProjectId);
   const materialsQuery = useMaterialsQuery(s.unitSystem);
   const meshMutation = useGenerateMeshMutation(activeProjectId);
+  const preflightMutation = useFemPreflightMutation(activeProjectId);
+  const convergenceMutation = useMeshConvergenceMutation(activeProjectId);
   const femMutation = useSubmitFemMutation(activeProjectId);
   const topoptMutation = useSubmitTopOptMutation(activeProjectId);
   const promoteMutation = usePromoteTopOptMutation(activeProjectId);
@@ -111,6 +124,11 @@ export function Step4CalculateResults() {
   const ghostSwId = useId();
   const rotationalSwId = useId();
   const animSwId = useId();
+  const [symPlanes, setSymPlanes] = useState<("X" | "Y" | "Z")[]>([]);
+  const [overhangEnabled, setOverhangEnabled] = useState(false);
+  const [drawEnabled, setDrawEnabled] = useState(false);
+  const [minThickness, setMinThickness] = useState<number>(2.0);
+  const [revalidating, setRevalidating] = useState(false);
 
   const activeMaterial =
     materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
@@ -148,27 +166,80 @@ export function Step4CalculateResults() {
   const hasLoad = totalLoads > 0 && !needsSecondWringLoad;
   const canSubmit = hasGeometry && hasFixed && hasLoad;
 
-  const buildPayloadBase = (meshId: string, elementType: "H8" | "C3D4" | "C3D10") => ({
-    geometry_id: activeGeometryId!,
-    mesh_id: meshId,
-    unit_system: s.unitSystem,
-    material: {
+  const buildMaterialPayload = () => {
+    const orthoPayload = s.orthotropy.enabled ? s.orthotropy : null;
+    if (s.useCustomMaterial) {
+      return {
+        name: s.customMaterial.name,
+        youngs_modulus: s.customMaterial.youngs_modulus,
+        poissons_ratio: s.customMaterial.poissons_ratio,
+        yield_strength: s.customMaterial.yield_strength,
+        density: s.customMaterial.density,
+        relative_density: coreRelativeDensity,
+        shell_fraction: shellFraction,
+        infill_pattern: s.infillPattern,
+        provenance: s.customMaterial.provenance,
+        cost_per_kg: s.customMaterial.cost_per_kg,
+        fatigue_endurance_limit: s.customMaterial.fatigue_endurance_limit,
+        fatigue_basquin_slope: s.customMaterial.fatigue_basquin_slope,
+        orthotropy: orthoPayload,
+      };
+    }
+    return {
       preset_id: s.materialPresetId,
       relative_density: coreRelativeDensity,
       shell_fraction: shellFraction,
       infill_pattern: s.infillPattern,
-    },
+      orthotropy: orthoPayload,
+    };
+  };
+
+  const buildPayloadBase = (meshId: string, elementType: ElementType) => ({
+    geometry_id: activeGeometryId!,
+    mesh_id: meshId,
+    unit_system: s.unitSystem,
+    material: buildMaterialPayload(),
     regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
     supports: s.supports,
     load_cases: s.loadCases,
     element_type: elementType,
     solver_kind: s.solverKind,
+    h8_formulation: s.h8Formulation,
     section_band: compileSectionBand(
       s.bandSection,
       activeGeometry?.diagnostics.bounds ?? null,
     ),
     soft_springs: s.softSprings,
+    load_combinations: s.loadCombinations,
   });
+
+  const handleRunPreflight = async () => {
+    if (!canSubmit || !activeMesh) return;
+    await preflightMutation.mutateAsync(
+      buildPayloadBase(activeMesh.id, activeMesh.element_type),
+    );
+  };
+
+  const handleRunConvergence = async () => {
+    if (!canSubmit || !activeMesh) return;
+    await convergenceMutation.mutateAsync({
+      geometry_id: activeGeometryId!,
+      unit_system: s.unitSystem,
+      material: buildMaterialPayload(),
+      regions: s.regions.map(({ id, name, selector }) => ({ id, name, selector })),
+      supports: s.supports,
+      load_cases: s.loadCases,
+      element_type: activeMesh.element_type,
+      solver_kind: s.solverKind,
+      h8_formulation: s.h8Formulation,
+      section_band: compileSectionBand(
+        s.bandSection,
+        activeGeometry?.diagnostics.bounds ?? null,
+      ),
+      soft_springs: s.softSprings,
+      qualities: ["coarse", "medium", "fine"],
+    });
+  };
 
   const handleCalculateFem = async () => {
     if (!canSubmit || !activeMesh) return;
@@ -217,6 +288,17 @@ export function Step4CalculateResults() {
       stress_constraint: s.stressConstraint,
       design_zones: s.designZones,
       preserve_boundary_regions: true,
+      manufacturing_constraints: {
+        symmetry_planes: symPlanes,
+        overhang_enabled: overhangEnabled,
+        build_axis: "Z",
+        build_direction_sign: 1,
+        max_overhang_angle_deg: 45,
+        draw_direction_enabled: drawEnabled,
+        draw_axis: "Z",
+        draw_direction_sign: 1,
+        min_member_thickness_ratio: minThickness > 1.5 ? minThickness : null,
+      },
     });
     autoSwitchedJobRef.current = null;
     setActiveJobId(job.id);
@@ -404,6 +486,102 @@ export function Step4CalculateResults() {
       <Card className="space-y-2.5">
         <div className="flex items-center gap-1.5">
           <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 text-xs"
+            disabled={!canSubmit || preflightMutation.isPending || busy}
+            onClick={() => void handleRunPreflight()}
+            data-testid="preflight-btn"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            <span>{preflightMutation.isPending ? "..." : t("preflightBtn")}</span>
+          </Button>
+          <HelpTip topic={t("preflightBtn")} text={t("helpPreflight")} />
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 text-xs"
+            disabled={!canSubmit || convergenceMutation.isPending || busy}
+            onClick={() => void handleRunConvergence()}
+            data-testid="mesh-convergence-btn"
+          >
+            <span>
+              {convergenceMutation.isPending
+                ? t("convergenceRunning")
+                : t("convergenceBtn")}
+            </span>
+          </Button>
+          <HelpTip topic={t("convergenceBtn")} text={t("helpConvergence")} />
+        </div>
+
+        {convergenceMutation.isError && (
+          <div
+            role="alert"
+            className="rounded border border-red-500/40 bg-red-500/10 p-2 text-[10px] text-red-400"
+          >
+            {convergenceMutation.error.message}
+          </div>
+        )}
+
+        {convergenceMutation.data && (
+          <MeshConvergencePanel report={convergenceMutation.data} />
+        )}
+
+        {preflightMutation.data && (
+          <div
+            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 text-[10px] space-y-1.5"
+            data-testid="preflight-panel"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[11px]">{t("preflightTitle")}</span>
+              <Badge
+                variant={
+                  !preflightMutation.data.is_ready
+                    ? "destructive"
+                    : preflightMutation.data.checks.some((c) => c.severity === "warning")
+                      ? "warning"
+                      : "success"
+                }
+              >
+                {!preflightMutation.data.is_ready
+                  ? t("preflightBlocked")
+                  : preflightMutation.data.checks.some((c) => c.severity === "warning")
+                    ? t("preflightWarnings")
+                    : t("preflightReady")}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-2 gap-1 font-mono-tech text-[var(--text-muted)]">
+              <span>DOFs: {preflightMutation.data.free_dofs.toLocaleString()}</span>
+              <span>RAM ≈ {preflightMutation.data.estimated_memory_mb.toFixed(1)} MB</span>
+              <span>SJ mín: {preflightMutation.data.min_scaled_jacobian.toFixed(3)}</span>
+              <span>Asp máx: {preflightMutation.data.max_aspect_ratio.toFixed(2)}</span>
+              <span>Modos ríg.: {preflightMutation.data.unrestrained_rigid_modes}</span>
+              <span>{preflightMutation.data.recommended_solver}</span>
+            </div>
+            <ul className="space-y-0.5 border-t border-[var(--border-subtle)] pt-1">
+              {preflightMutation.data.checks.map((chk) => (
+                <li
+                  key={chk.code}
+                  className={
+                    chk.severity === "blocking"
+                      ? "text-red-300"
+                      : chk.severity === "warning"
+                        ? "text-amber-300"
+                        : "text-emerald-300"
+                  }
+                >
+                  • <span className="font-semibold">{chk.title}:</span> {chk.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <Button
             className="flex-1 h-9 text-xs"
             disabled={!canSubmit || busy}
             onClick={() => void handleCalculateFem()}
@@ -433,6 +611,67 @@ export function Step4CalculateResults() {
             onValueChange={([v]) => s.setTopOptField("targetVolumeFraction", v)}
             aria-label={t("targetVolume")}
           />
+          <details className="text-[10px]" data-testid="manufacturing-constraints-panel">
+            <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
+              Restricciones de fabricación (3D / CNC)
+            </summary>
+            <div className="mt-1.5 space-y-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
+              <div className="flex items-center justify-between">
+                <span>Simetría:</span>
+                <div className="flex gap-1">
+                  {(["X", "Y", "Z"] as const).map((ax) => {
+                    const active = symPlanes.includes(ax);
+                    return (
+                      <button
+                        key={ax}
+                        type="button"
+                        onClick={() =>
+                          setSymPlanes((prev) =>
+                            prev.includes(ax) ? prev.filter((p) => p !== ax) : [...prev, ax],
+                          )
+                        }
+                        className={`rounded border px-1.5 py-0.5 font-mono-tech cursor-pointer ${
+                          active
+                            ? "border-sky-500/60 bg-sky-500/20 text-sky-200"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {ax}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>Voladizo máx. 45° (Impresión 3D)</span>
+                <input
+                  type="checkbox"
+                  checked={overhangEnabled}
+                  onChange={(e) => setOverhangEnabled(e.target.checked)}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>Dirección desmolde / CNC (+Z)</span>
+                <input
+                  type="checkbox"
+                  checked={drawEnabled}
+                  onChange={(e) => setDrawEnabled(e.target.checked)}
+                />
+              </label>
+              <div className="flex items-center justify-between gap-2">
+                <span>Espesor mín. (ratio)</span>
+                <span className="font-mono-tech">{minThickness.toFixed(1)}×</span>
+              </div>
+              <Slider
+                min={1.5}
+                max={4.0}
+                step={0.5}
+                value={[minThickness]}
+                onValueChange={([v]) => setMinThickness(v)}
+                aria-label="Espesor mínimo TopOpt"
+              />
+            </div>
+          </details>
           <div className="flex items-center gap-1.5">
             <Button
               variant="secondary"
@@ -710,6 +949,75 @@ export function Step4CalculateResults() {
             )}
           </div>
 
+          {femSummary.data?.telemetry && (
+            <details
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 text-[10px]"
+              data-testid="solver-telemetry-details"
+            >
+              <summary className="flex cursor-pointer items-center justify-between font-semibold text-[var(--text-muted)]">
+                <span>{t("solverTelemetryTitle")}</span>
+                <HelpTip topic={t("solverTelemetryTitle")} text={t("helpSolverTelemetry")} />
+              </summary>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 font-mono-tech text-[var(--text-muted)]">
+                <span>Solver: {femSummary.data.telemetry.solver_used}</span>
+                <span>
+                  Elem: {femSummary.data.telemetry.element_type}
+                  {femSummary.data.telemetry.element_type === "H8"
+                    ? ` (${femSummary.data.telemetry.h8_formulation})`
+                    : ""}
+                </span>
+                <span>DOFs: {femSummary.data.telemetry.free_dofs.toLocaleString()}</span>
+                <span>Iters: {femSummary.data.telemetry.iterations}</span>
+                <span>
+                  Res: {femSummary.data.telemetry.relative_residual.toExponential(2)}
+                </span>
+                <span>
+                  κ≈{femSummary.data.telemetry.condition_estimate.toExponential(1)}
+                </span>
+                <span>Tiempo: {femSummary.data.telemetry.solve_time_ms.toFixed(1)} ms</span>
+                <span>Ver: v{femSummary.data.telemetry.engine_version}</span>
+              </div>
+            </details>
+          )}
+
+          {activeJobId &&
+            femSummary.data?.load_case_results.map((lc) =>
+              lc.reactions ? (
+                <ReactionsTableCard
+                  key={`rxn-${lc.load_case_id}`}
+                  jobId={activeJobId}
+                  reactions={lc.reactions}
+                />
+              ) : null,
+            )}
+
+          {activeJobId && femSummary.data?.load_case_results[0] && (
+            <>
+              <ScientificPostCard
+                jobId={activeJobId}
+                loadCaseId={
+                  pp.activeLoadCaseId ?? femSummary.data.load_case_results[0].load_case_id
+                }
+              />
+              <FatigueAnalysisCard
+                jobId={activeJobId}
+                availableLoadCaseIds={femSummary.data.load_case_results.map((lc) => lc.load_case_id)}
+              />
+            </>
+          )}
+
+          <ModalBucklingCard
+            buildRequest={() =>
+              activeMesh ? buildPayloadBase(activeMesh.id, activeMesh.element_type) : null
+            }
+          />
+
+          <ParametricParetoPanel
+            buildRequest={() =>
+              activeMesh ? buildPayloadBase(activeMesh.id, activeMesh.element_type) : null
+            }
+          />
+
           <Button
             variant="ghost"
             size="sm"
@@ -725,13 +1033,70 @@ export function Step4CalculateResults() {
 
       {isTopOptCompleted && topoptSummary.data && activeJobId && (
         <Card className="space-y-2 text-xs">
-          <CardTitle>Pieza Optimizada</CardTitle>
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle>Pieza Optimizada</CardTitle>
+            <Badge
+              variant={
+                topoptSummary.data.revalidation_status === "verified"
+                  ? "success"
+                  : topoptSummary.data.revalidation_status === "failed"
+                    ? "destructive"
+                    : "warning"
+              }
+            >
+              {topoptSummary.data.revalidation_status === "verified"
+                ? "Verificado"
+                : topoptSummary.data.revalidation_status === "failed"
+                  ? "Falló"
+                  : "Pendiente re-validación"}
+            </Badge>
+          </div>
+          {(topoptSummary.data.pnorm_stress_value != null ||
+            topoptSummary.data.true_peak_von_mises != null) && (
+            <div className="grid grid-cols-2 gap-1 font-mono-tech text-[10px]">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5">
+                <div className="text-[var(--text-muted)]">P-norm global</div>
+                <div>{topoptSummary.data.pnorm_stress_value?.toFixed(2) ?? "—"}</div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5">
+                <div className="text-[var(--text-muted)]">Pico real vM</div>
+                <div>{topoptSummary.data.true_peak_von_mises?.toFixed(2) ?? "—"}</div>
+              </div>
+            </div>
+          )}
+          {topoptSummary.data.revalidation && (
+            <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5 text-[10px]">
+              {topoptSummary.data.revalidation.message}
+            </div>
+          )}
           {topoptSummary.data.weight_savings && (
             <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-2 text-emerald-300 font-mono-tech">
               Masa ahorrada: {topoptSummary.data.weight_savings.mass_saved_g.toFixed(1)} g
               (−{topoptSummary.data.weight_savings.mass_reduction_percent.toFixed(1)}%)
             </div>
           )}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="w-full"
+            disabled={revalidating}
+            onClick={() => {
+              setRevalidating(true);
+              void apiClient
+                .revalidateTopOptJob(
+                  activeJobId,
+                  activeMaterial?.yield_strength ?? 250,
+                )
+                .then(() => topoptSummary.refetch())
+                .finally(() => setRevalidating(false));
+            }}
+            data-testid="revalidate-topopt-gate-btn"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {revalidating ? "Re-validando..." : "Re-validar diseño (Puerta FEM)"}
+            </span>
+          </Button>
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"

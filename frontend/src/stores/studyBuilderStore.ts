@@ -3,17 +3,23 @@ import { create } from "zustand";
 import type {
   BandAxis,
   BoundaryRegionSchema,
+  CustomMaterialEntry,
   DesignZoneSchema,
   DesignZoneType,
+  FdmOrthotropySchema,
   FilterKind,
+  H8Formulation,
   InfillPattern,
   LoadCaseSchema,
+  LoadCombinationSchema,
   LoadDefinitionSchema,
+  MaterialProvenance,
   OptimizerKind,
   SectionBandSchema,
   SolverKind,
   StressConstraintSchema,
   SupportBCSchema,
+  SupportType,
   UnitSystem,
 } from "@/api/types";
 import type { FacePatchSummary } from "@/engine/floodFillPicker";
@@ -146,6 +152,7 @@ export interface StudyBuilderState {
   unitSystem: UnitSystem;
   studyMode: ActiveStudyMode;
   solverKind: SolverKind;
+  h8Formulation: H8Formulation;
   useCustomMaterial: boolean;
   materialPresetId: string;
   infillPercent: number;
@@ -157,17 +164,25 @@ export interface StudyBuilderState {
     poissons_ratio: number;
     yield_strength: number;
     density: number;
+    provenance: MaterialProvenance;
+    cost_per_kg: number | null;
+    fatigue_endurance_limit: number | null;
+    fatigue_basquin_slope: number | null;
   };
+  customMaterialsLibrary: CustomMaterialEntry[];
+  orthotropy: FdmOrthotropySchema;
 
   regions: RegionWithColor[];
   supports: SupportBCSchema[];
   loadCases: LoadCaseSchema[];
+  loadCombinations: LoadCombinationSchema[];
   designZones: DesignZoneSchema[];
   patchMetadata: Record<string, PatchVisualMetadata>;
   simpleLoads: Record<string, SimpleLoadConfig>;
 
   // Interactive picking state
   pickIntent: PickIntent;
+  pickMode: "face" | "vertex";
   pickingActive: boolean;
   pickingRegionName: string;
   creaseAngleDeg: number;
@@ -190,6 +205,7 @@ export interface StudyBuilderState {
   setUnitSystem: (u: UnitSystem) => void;
   setStudyMode: (m: ActiveStudyMode) => void;
   setSolverKind: (s: SolverKind) => void;
+  setH8Formulation: (f: H8Formulation) => void;
   setUseCustomMaterial: (custom: boolean) => void;
   setMaterialPresetId: (id: string) => void;
   setInfillPercent: (pct: number) => void;
@@ -197,10 +213,26 @@ export interface StudyBuilderState {
   setInfillPattern: (pattern: InfillPattern) => void;
   setCustomMaterialField: (
     field: keyof StudyBuilderState["customMaterial"],
-    val: string | number,
+    val: string | number | null,
   ) => void;
+  saveCustomMaterialToLibrary: () => void;
+  loadCustomMaterialFromLibrary: (id: string) => void;
+  deleteCustomMaterialFromLibrary: (id: string) => void;
+  importCustomMaterialsJson: (entries: CustomMaterialEntry[]) => void;
+  setOrthotropy: (patch: Partial<FdmOrthotropySchema>) => void;
   setPickIntent: (intent: PickIntent) => void;
+  setPickMode: (mode: "face" | "vertex") => void;
   setPickingActive: (active: boolean) => void;
+  addPointRegion: (
+    name: string,
+    point: [number, number, number],
+    radius: number,
+    asSupport?: SupportType,
+  ) => string;
+  updateSupport: (index: number, patch: Partial<SupportBCSchema>) => void;
+  toggleGravityLoad: (enabled: boolean, axis?: "-Z" | "-Y" | "-X") => void;
+  addLoadCombination: (combo: LoadCombinationSchema) => void;
+  removeLoadCombination: (id: string) => void;
   setPickingRegionName: (name: string) => void;
   setCreaseAngleDeg: (deg: number) => void;
   setHighlightedRegionId: (id: string | null) => void;
@@ -299,7 +331,9 @@ function syncSimpleLoadInCases(
     weight: 1.0,
     loads: [],
   };
-  const others = first.loads.filter((ld) => ld.region_id !== cfg.regionId);
+  const others = first.loads.filter(
+    (ld) => ld.kind === "gravity" || ld.region_id !== cfg.regionId,
+  );
   const updatedFirst: LoadCaseSchema = {
     ...first,
     loads: [...others, compiled],
@@ -311,6 +345,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   unitSystem: "mm_N_MPa",
   studyMode: "static_fem",
   solverKind: "auto",
+  h8Formulation: "b_bar",
   useCustomMaterial: false,
   materialPresetId: "aluminum_6061_t6",
   infillPercent: 100,
@@ -322,16 +357,37 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     poissons_ratio: 0.33,
     yield_strength: 275,
     density: 2.7e-9,
+    provenance: "estimated",
+    cost_per_kg: 12,
+    fatigue_endurance_limit: 95,
+    fatigue_basquin_slope: -0.09,
+  },
+  customMaterialsLibrary: (() => {
+    try {
+      const raw = localStorage.getItem("topo-custom-materials");
+      return raw ? (JSON.parse(raw) as CustomMaterialEntry[]) : [];
+    } catch {
+      return [];
+    }
+  })(),
+  orthotropy: {
+    enabled: false,
+    layer_axis: "Z",
+    e_interlayer_ratio: 0.65,
+    g_interlayer_ratio: 0.55,
+    yield_interlayer_ratio: 0.5,
   },
 
   regions: [],
   supports: [],
   loadCases: [{ id: "lc-1", name: "Load Case 1", weight: 1.0, loads: [] }],
+  loadCombinations: [],
   designZones: [],
   patchMetadata: {},
   simpleLoads: {},
 
   pickIntent: null,
+  pickMode: "face",
   pickingActive: false,
   pickingRegionName: "Selected Face",
   creaseAngleDeg: 25,
@@ -379,12 +435,15 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     }),
   setStudyMode: (studyMode) => set({ studyMode }),
   setSolverKind: (solverKind) => set({ solverKind }),
+  setH8Formulation: (h8Formulation) => set({ h8Formulation }),
   setUseCustomMaterial: (useCustomMaterial) => set({ useCustomMaterial }),
   setMaterialPresetId: (materialPresetId) =>
     set((s) => {
       const isMetal =
         materialPresetId === "steel_aisi_1020" ||
         materialPresetId === "aluminum_6061_t6" ||
+        materialPresetId === "aluminum_7075_t6" ||
+        materialPresetId === "stainless_304" ||
         materialPresetId === "titanium_ti6al4v";
       return {
         materialPresetId,
@@ -400,11 +459,138 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     set((s) => ({
       customMaterial: { ...s.customMaterial, [field]: val },
     })),
+  saveCustomMaterialToLibrary: () =>
+    set((s) => {
+      const entry: CustomMaterialEntry = {
+        id: nextId("cmat"),
+        name: s.customMaterial.name.trim(),
+        youngs_modulus: s.customMaterial.youngs_modulus,
+        poissons_ratio: s.customMaterial.poissons_ratio,
+        yield_strength: s.customMaterial.yield_strength,
+        density: s.customMaterial.density,
+        provenance: s.customMaterial.provenance,
+        cost_per_kg: s.customMaterial.cost_per_kg,
+        fatigue_endurance_limit: s.customMaterial.fatigue_endurance_limit,
+        fatigue_basquin_slope: s.customMaterial.fatigue_basquin_slope,
+      };
+      const updated = [entry, ...s.customMaterialsLibrary];
+      try {
+        localStorage.setItem("topo-custom-materials", JSON.stringify(updated));
+      } catch {
+        // Non-fatal
+      }
+      return { customMaterialsLibrary: updated };
+    }),
+  loadCustomMaterialFromLibrary: (id) =>
+    set((s) => {
+      const found = s.customMaterialsLibrary.find((e) => e.id === id);
+      if (!found) return {};
+      return {
+        useCustomMaterial: true,
+        customMaterial: {
+          name: found.name,
+          youngs_modulus: found.youngs_modulus,
+          poissons_ratio: found.poissons_ratio,
+          yield_strength: found.yield_strength,
+          density: found.density,
+          provenance: found.provenance ?? "estimated",
+          cost_per_kg: found.cost_per_kg ?? null,
+          fatigue_endurance_limit: found.fatigue_endurance_limit ?? null,
+          fatigue_basquin_slope: found.fatigue_basquin_slope ?? null,
+        },
+      };
+    }),
+  deleteCustomMaterialFromLibrary: (id) =>
+    set((s) => {
+      const updated = s.customMaterialsLibrary.filter((e) => e.id !== id);
+      try {
+        localStorage.setItem("topo-custom-materials", JSON.stringify(updated));
+      } catch {
+        // Non-fatal
+      }
+      return { customMaterialsLibrary: updated };
+    }),
+  importCustomMaterialsJson: (entries) =>
+    set((s) => {
+      const normalized = entries.map((e) => ({
+        ...e,
+        id: e.id || nextId("cmat"),
+        provenance: e.provenance ?? "estimated",
+      }));
+      const updated = [...normalized, ...s.customMaterialsLibrary];
+      try {
+        localStorage.setItem("topo-custom-materials", JSON.stringify(updated));
+      } catch {
+        // Non-fatal
+      }
+      return { customMaterialsLibrary: updated };
+    }),
+  setOrthotropy: (patch) =>
+    set((s) => ({
+      orthotropy: { ...s.orthotropy, ...patch },
+    })),
   setPickIntent: (pickIntent) =>
     set({
       pickIntent,
       pickingActive: pickIntent !== null,
     }),
+  setPickMode: (pickMode) => set({ pickMode }),
+  addPointRegion: (name, point, radius, asSupport) => {
+    const id = nextId("pt");
+    set((s) => {
+      const color = REGION_PALETTE[s.regions.length % REGION_PALETTE.length];
+      const nextSupports = asSupport
+        ? [...s.supports, { region_id: id, support_type: asSupport }]
+        : s.supports;
+      return {
+        highlightedRegionId: id,
+        regions: [
+          ...s.regions,
+          {
+            id,
+            name: name.trim() || id,
+            color,
+            selector: {
+              kind: "point_proximity",
+              points: [point],
+              radius,
+            },
+          },
+        ],
+        supports: nextSupports,
+      };
+    });
+    return id;
+  },
+  updateSupport: (index, patch) =>
+    set((s) => ({
+      supports: s.supports.map((sup, i) => (i === index ? { ...sup, ...patch } : sup)),
+    })),
+  toggleGravityLoad: (enabled, axis = "-Z") =>
+    set((s) => {
+      const g = s.unitSystem === "mm_N_MPa" ? 9810.0 : 9.81;
+      const vec: [number, number, number] =
+        axis === "-Y" ? [0, -g, 0] : axis === "-X" ? [-g, 0, 0] : [0, 0, -g];
+      const first = s.loadCases[0] ?? {
+        id: "lc-1",
+        name: "Load Case 1",
+        weight: 1.0,
+        loads: [],
+      };
+      const withoutGravity = first.loads.filter((ld) => ld.kind !== "gravity");
+      const nextLoads = enabled
+        ? [...withoutGravity, { kind: "gravity" as const, acceleration_vector: vec }]
+        : withoutGravity;
+      return {
+        loadCases: [{ ...first, loads: nextLoads }, ...s.loadCases.slice(1)],
+      };
+    }),
+  addLoadCombination: (combo) =>
+    set((s) => ({ loadCombinations: [...s.loadCombinations, combo] })),
+  removeLoadCombination: (id) =>
+    set((s) => ({
+      loadCombinations: s.loadCombinations.filter((c) => c.id !== id),
+    })),
   setPickingActive: (pickingActive) =>
     set((s) => ({
       pickingActive,
@@ -845,7 +1031,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
           s.selectedLoadRegionId === id ? null : s.selectedLoadRegionId,
         loadCases: s.loadCases.map((lc) => ({
           ...lc,
-          loads: lc.loads.filter((ld) => ld.region_id !== id),
+          loads: lc.loads.filter((ld) => ld.kind === "gravity" || ld.region_id !== id),
         })),
         highlightedRegionId: s.highlightedRegionId === id ? null : s.highlightedRegionId,
       };

@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConvergenceDrawer } from "@/features/analytics/ConvergenceDrawer";
+import { VvReportModal } from "@/features/analytics/VvReportModal";
 import { GeometryPanel } from "@/features/geometry/GeometryPanel";
 import { MeshingPanel } from "@/features/meshing/MeshingPanel";
 import { ProjectSelector } from "@/features/projects/ProjectSelector";
@@ -147,6 +148,8 @@ export function App() {
           ) : (
             <Badge variant="warning">API Offline</Badge>
           )}
+
+          <VvReportModal />
 
           <Button
             variant="outline"

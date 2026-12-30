@@ -28,8 +28,10 @@ from topo_logic.domain.exceptions import (
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.jobs import JobRecord, JobStatus
 from topo_logic.domain.results import (
+    RevalidationStatus,
     TopOptIterationEvent,
     TopOptResultSummary,
+    TopOptRevalidationSummary,
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import StudyType, TopOptStudyConfig
@@ -178,6 +180,33 @@ class RunTopOptUseCase:
         raw = self._storage.read_bytes(summary.history_artifact_key)
         return _deserialize_topopt_history(raw)
 
+    def save_revalidation(
+        self, job_id: str, revalidation: TopOptRevalidationSummary
+    ) -> TopOptResultSummary:
+        """Persist mandatory FEM re-validation outcome onto a completed TopOpt job."""
+        job = self._job_service.get_job(job_id)
+        if job.result_artifact_key is None:
+            raise DomainValidationError(f"Job '{job_id}' has no result summary artifact.")
+        summary = self.get_topopt_summary(job_id)
+        updated = TopOptResultSummary(
+            job_id=summary.job_id,
+            iterations_completed=summary.iterations_completed,
+            converged=summary.converged,
+            final_compliance=summary.final_compliance,
+            final_volume_fraction=summary.final_volume_fraction,
+            reconstructed_stl_key=summary.reconstructed_stl_key,
+            density_field_key=summary.density_field_key,
+            weight_savings=summary.weight_savings,
+            mesh_id=summary.mesh_id,
+            history_artifact_key=summary.history_artifact_key,
+            pnorm_stress_value=summary.pnorm_stress_value,
+            true_peak_von_mises=summary.true_peak_von_mises,
+            revalidation_status=revalidation.status,
+            revalidation=revalidation,
+        )
+        self._storage.save_bytes(job.result_artifact_key, _serialize_topopt_summary(updated))
+        return updated
+
     def _run_worker(
         self,
         *,
@@ -294,6 +323,9 @@ class RunTopOptUseCase:
                 weight_savings=raw_summary.weight_savings,
                 mesh_id=mesh_id,
                 history_artifact_key=stored_history_key,
+                pnorm_stress_value=raw_summary.pnorm_stress_value,
+                true_peak_von_mises=raw_summary.true_peak_von_mises,
+                revalidation_status=raw_summary.revalidation_status,
             )
             summary_key = f"projects/{project_id}/jobs/{job_id}/topopt_summary.json"
             stored_summary_key = self._storage.save_bytes(
@@ -342,6 +374,17 @@ def _serialize_topopt_summary(summary: TopOptResultSummary) -> bytes:
             "mass_reduction_percent": ws.mass_reduction_percent,
         }
 
+    rev_payload: dict[str, object] | None = None
+    if summary.revalidation is not None:
+        rev = summary.revalidation
+        rev_payload = {
+            "status": rev.status.value,
+            "max_von_mises": rev.max_von_mises,
+            "max_displacement": rev.max_displacement,
+            "min_safety_factor": rev.min_safety_factor,
+            "equilibrium_status": rev.equilibrium_status,
+            "message": rev.message,
+        }
     payload: dict[str, Any] = {
         "job_id": summary.job_id,
         "iterations_completed": summary.iterations_completed,
@@ -353,6 +396,10 @@ def _serialize_topopt_summary(summary: TopOptResultSummary) -> bytes:
         "weight_savings": ws_payload,
         "mesh_id": summary.mesh_id,
         "history_artifact_key": summary.history_artifact_key,
+        "pnorm_stress_value": summary.pnorm_stress_value,
+        "true_peak_von_mises": summary.true_peak_von_mises,
+        "revalidation_status": summary.revalidation_status.value,
+        "revalidation": rev_payload,
     }
     return json.dumps(payload).encode("utf-8")
 
@@ -373,6 +420,20 @@ def _deserialize_topopt_summary(raw: bytes) -> TopOptResultSummary:
         )
     mesh_id_raw = data.get("mesh_id")
     history_raw = data.get("history_artifact_key")
+    pnorm_raw = data.get("pnorm_stress_value")
+    peak_raw = data.get("true_peak_von_mises")
+    rev_status_raw = data.get("revalidation_status", RevalidationStatus.PENDING.value)
+    rev_raw = data.get("revalidation")
+    rev: TopOptRevalidationSummary | None = None
+    if isinstance(rev_raw, dict):
+        rev = TopOptRevalidationSummary(
+            status=RevalidationStatus(str(rev_raw["status"])),
+            max_von_mises=float(rev_raw["max_von_mises"]),
+            max_displacement=float(rev_raw["max_displacement"]),
+            min_safety_factor=float(rev_raw["min_safety_factor"]),
+            equilibrium_status=str(rev_raw["equilibrium_status"]),
+            message=str(rev_raw["message"]),
+        )
     return TopOptResultSummary(
         job_id=str(data["job_id"]),
         iterations_completed=int(data["iterations_completed"]),
@@ -384,6 +445,10 @@ def _deserialize_topopt_summary(raw: bytes) -> TopOptResultSummary:
         weight_savings=ws,
         mesh_id=str(mesh_id_raw) if mesh_id_raw is not None else None,
         history_artifact_key=str(history_raw) if history_raw is not None else None,
+        pnorm_stress_value=float(pnorm_raw) if pnorm_raw is not None else None,
+        true_peak_von_mises=float(peak_raw) if peak_raw is not None else None,
+        revalidation_status=RevalidationStatus(str(rev_status_raw)),
+        revalidation=rev,
     )
 
 

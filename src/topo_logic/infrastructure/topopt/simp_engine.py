@@ -11,10 +11,11 @@ import scipy.sparse.linalg as spla
 from numpy.typing import NDArray
 
 from topo_logic.application.ports.execution import CancellationToken
-from topo_logic.domain.boundary import BoundingBoxSelector, DesignZoneType
+from topo_logic.domain.boundary import BoundingBoxSelector, DesignZoneType, GravityLoad
 from topo_logic.domain.exceptions import DomainValidationError, JobCancelledError
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.results import (
+    RevalidationStatus,
     TopOptIterationEvent,
     TopOptResultSummary,
     WeightSavingsMetrics,
@@ -37,6 +38,10 @@ from topo_logic.infrastructure.fem.elasticity import (
 from topo_logic.infrastructure.fem.linear_solvers import solve_reduced_systems
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData, deserialize_volume_mesh
 from topo_logic.infrastructure.topopt.filters import CompositeDensityFilter, ConeDensityFilter
+from topo_logic.infrastructure.topopt.manufacturing import (
+    apply_manufacturing_filters,
+    effective_min_thickness_radius,
+)
 from topo_logic.infrastructure.topopt.mma_optimizer import MmaOptimizer
 from topo_logic.infrastructure.topopt.oc_optimizer import oc_update
 from topo_logic.infrastructure.topopt.stress_aggregation import (
@@ -82,6 +87,7 @@ class SimpTopologyOptimizer:
             resolved_regions,
             fem_cfg.supports,
             allow_underconstrained=bool(band and band.fix_lower_cap) or fem_cfg.soft_springs,
+            regions=fem_cfg.regions,
         )
         fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
             mesh, band, fixed_dofs, prescribed_vals
@@ -101,7 +107,7 @@ class SimpTopologyOptimizer:
         f_free_list: list[NDArray[np.float64]] = []
         weights: list[float] = []
         for lc in fem_cfg.load_cases:
-            f_ext = assemble_load_vector(mesh, resolved_regions, lc)
+            f_ext = assemble_load_vector(mesh, resolved_regions, lc, material=fem_cfg.material)
             if q_basis is not None:
                 f_ext = project_out_rigid_body_modes(f_ext, q_basis)
             f_free_list.append(f_ext[free_dofs])
@@ -133,7 +139,8 @@ class SimpTopologyOptimizer:
             bc_region_ids = {sup.region_id for sup in fem_cfg.supports}
             for lc in fem_cfg.load_cases:
                 for ld in lc.loads:
-                    bc_region_ids.add(ld.region_id)
+                    if not isinstance(ld, GravityLoad):
+                        bc_region_ids.add(ld.region_id)
             bc_node_mask = np.zeros(len(mesh.nodes), dtype=bool)
             for rid in bc_region_ids:
                 reg_resolved = resolved_regions.get(rid)
@@ -171,7 +178,12 @@ class SimpTopologyOptimizer:
                 )
 
         h_avg = (hx * hy * hz) ** (1.0 / 3.0)
-        filter_radius = study.filter_radius_ratio * h_avg
+        mfg = study.manufacturing_constraints
+        filter_radius = effective_min_thickness_radius(
+            study.filter_radius_ratio * h_avg,
+            mfg.min_member_thickness_ratio,
+            h_avg,
+        )
         cone = ConeDensityFilter(elem_centers, filter_radius=filter_radius)
         density_filter = CompositeDensityFilter(cone, study.filter_kind)
 
@@ -202,6 +214,8 @@ class SimpTopologyOptimizer:
         prev_u_free: list[NDArray[np.float64]] | None = None
         c0_scale: float | None = None
         stress_scale_factor = 1.0
+        last_pnorm_val: float | None = None
+        last_peak_vm: float | None = None
         converged = False
         final_compliance = 0.0
         final_vol_frac = init_free_frac
@@ -232,6 +246,9 @@ class SimpTopologyOptimizer:
             )
 
             rho_phys = density_filter.forward(x, beta=beta)
+            rho_phys = apply_manufacturing_filters(
+                rho_phys, mesh.voxel_shape, mesh.active_voxel_ijk, mfg
+            )
             rho_phys[passive_solid] = 1.0
             rho_phys[passive_void] = 0.0
 
@@ -297,6 +314,7 @@ class SimpTopologyOptimizer:
                     e_min_ratio=study.e_min_ratio,
                 )
                 max_vm = stress_res.max_von_mises
+                last_peak_vm = max_vm
                 if study.stress_constraint.use_adaptive_scaling:
                     raw_scale = (
                         max_vm / study.stress_constraint.max_von_mises
@@ -307,6 +325,11 @@ class SimpTopologyOptimizer:
                 else:
                     stress_scale_factor = 1.0
 
+                last_pnorm_val = (
+                    stress_scale_factor
+                    * stress_res.pnorm_ratio
+                    * study.stress_constraint.max_von_mises
+                )
                 stress_constraint_val = stress_scale_factor * stress_res.pnorm_ratio - 1.0
                 dg_stress_dx = density_filter.adjoint(
                     stress_scale_factor * stress_res.dpnorm_drho_phys,
@@ -361,6 +384,9 @@ class SimpTopologyOptimizer:
 
             # Re-evaluate physical densities for accurate reported volume fraction
             rho_phys = density_filter.forward(x, beta=beta)
+            rho_phys = apply_manufacturing_filters(
+                rho_phys, mesh.voxel_shape, mesh.active_voxel_ijk, mfg
+            )
             rho_phys[passive_solid] = 1.0
             rho_phys[passive_void] = 0.0
 
@@ -401,6 +427,27 @@ class SimpTopologyOptimizer:
             mesh=mesh,
             original_volume=original_total_volume,
         )
+        if last_peak_vm is None and len(u_global_list) > 0:
+            u_last = u_global_list[0][edof]
+            sig_last = (u_last @ (d_matrix @ b_center).T) * rho_phys[:, None]
+            vm_last = np.sqrt(
+                np.maximum(
+                    0.5
+                    * (
+                        (sig_last[:, 0] - sig_last[:, 1]) ** 2
+                        + (sig_last[:, 1] - sig_last[:, 2]) ** 2
+                        + (sig_last[:, 2] - sig_last[:, 0]) ** 2
+                        + 6.0 * (sig_last[:, 3] ** 2 + sig_last[:, 4] ** 2 + sig_last[:, 5] ** 2)
+                    ),
+                    0.0,
+                )
+            )
+            last_peak_vm = float(np.max(vm_last))
+            solid_vm = vm_last[rho_phys >= 0.3]
+            if len(solid_vm) > 0:
+                p_exp = 8.0
+                last_pnorm_val = float(np.sum(solid_vm**p_exp) ** (1.0 / p_exp))
+
         summary = TopOptResultSummary(
             job_id=job_id,
             iterations_completed=iters_done,
@@ -410,6 +457,9 @@ class SimpTopologyOptimizer:
             reconstructed_stl_key="",
             density_field_key="",
             weight_savings=weight_savings,
+            pnorm_stress_value=last_pnorm_val,
+            true_peak_von_mises=last_peak_vm,
+            revalidation_status=RevalidationStatus.PENDING,
         )
         return summary, density_payload
 

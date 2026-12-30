@@ -1,4 +1,4 @@
-import { Box } from "lucide-react";
+import { Box, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 
 import {
@@ -7,7 +7,11 @@ import {
   useHealthQuery,
   useMeshesQuery,
 } from "@/api/queries";
-import type { ElementType, MeshQuality } from "@/api/types";
+import type {
+  ElementType,
+  LocalRefinementZonePayload,
+  MeshQuality,
+} from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -15,7 +19,9 @@ import { HelpTip } from "@/components/ui/help-tip";
 import { Input, Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { MeshQualityCard } from "@/features/meshing/MeshQualityCard";
 import { useT } from "@/i18n/useT";
+import { useStudyBuilderStore } from "@/stores/studyBuilderStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 export function MeshingPanel() {
@@ -42,6 +48,8 @@ export function MeshingPanel() {
   const [sizeMode, setSizeMode] = useState<"auto" | "manual">("auto");
   const [quality, setQuality] = useState<MeshQuality>("medium");
   const [elementSize, setElementSize] = useState("5");
+  const [refinementZones, setRefinementZones] = useState<LocalRefinementZonePayload[]>([]);
+  const regions = useStudyBuilderStore((s) => s.regions);
 
   const elemTypeId = useId();
   const elemSizeId = useId();
@@ -79,6 +87,8 @@ export function MeshingPanel() {
       elementType,
       targetElementSize: sizeMode === "manual" ? size : null,
       quality: sizeMode === "auto" ? quality : null,
+      refinementZones:
+        elementType === "C3D4" || elementType === "C3D10" ? refinementZones : [],
     });
     setActiveMeshId(created.id);
     announce(`${t("meshSectionTitle")}: ${created.element_count} ${created.element_type}`);
@@ -106,6 +116,7 @@ export function MeshingPanel() {
               onChange={(e) => setElementType(e.target.value as ElementType)}
             >
               <option value="H8">H8 (Hexa Voxel)</option>
+              <option value="HEX20">HEX20 (Quad Hex20)</option>
               <option value="C3D10">C3D10 (Gmsh Tet10)</option>
               <option value="C3D4">C3D4 (Gmsh Tet4)</option>
             </NativeSelect>
@@ -148,6 +159,123 @@ export function MeshingPanel() {
               value={elementSize}
               onChange={(e) => setElementSize(e.target.value)}
             />
+          </div>
+        )}
+
+        {(elementType === "C3D4" || elementType === "C3D10") && (
+          <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 space-y-1.5 text-[10px]">
+            <div className="flex items-center gap-1 font-medium text-[11px]">
+              <span>{t("localRefinementTitle")}</span>
+              <HelpTip
+                topic={t("localRefinementTitle")}
+                text={t("helpLocalRefinement")}
+              />
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-1.5 text-[10px]"
+                onClick={() => {
+                  const baseSize = Math.max(0.01, Number(elementSize) || 5);
+                  setRefinementZones((prev) => [
+                    ...prev,
+                    {
+                      id: `curv-${prev.length + 1}`,
+                      kind: "curvature_features",
+                      target_size: Number((baseSize * 0.5).toPrecision(3)),
+                    },
+                  ]);
+                }}
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>{t("addRefinementCurvature")}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-1.5 text-[10px]"
+                disabled={!activeGeometry}
+                onClick={() => {
+                  if (!activeGeometry) return;
+                  const baseSize = Math.max(0.01, Number(elementSize) || 5);
+                  const diag = activeGeometry.diagnostics.bounds.diagonal;
+                  setRefinementZones((prev) => [
+                    ...prev,
+                    {
+                      id: `sph-${prev.length + 1}`,
+                      kind: "sphere",
+                      target_size: Number((baseSize * 0.4).toPrecision(3)),
+                      center: [...activeGeometry.diagnostics.bounds.center] as [
+                        number,
+                        number,
+                        number,
+                      ],
+                      radius: Number((diag * 0.15).toPrecision(3)),
+                    },
+                  ]);
+                }}
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>{t("addRefinementSphere")}</span>
+              </Button>
+              {regions.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 px-1.5 text-[10px]"
+                  onClick={() => {
+                    const reg = regions[0];
+                    const baseSize = Math.max(0.01, Number(elementSize) || 5);
+                    let pts: [number, number, number][] = [];
+                    let center: [number, number, number] | null = null;
+                    if (reg.selector.kind === "surface_patch") {
+                      pts = reg.selector.sample_points.slice(0, 24);
+                    } else if (reg.selector.kind === "plane") {
+                      center = reg.selector.point;
+                    } else if (activeGeometry) {
+                      center = activeGeometry.diagnostics.bounds.center;
+                    }
+                    setRefinementZones((prev) => [
+                      ...prev,
+                      {
+                        id: `face-${prev.length + 1}`,
+                        kind: "face_region",
+                        target_size: Number((baseSize * 0.45).toPrecision(3)),
+                        center,
+                        sample_points: pts,
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  <span>{t("addRefinementFace")}</span>
+                </Button>
+              )}
+            </div>
+            {refinementZones.map((zone, idx) => (
+              <div
+                key={zone.id}
+                className="flex items-center justify-between gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-1 font-mono-tech"
+              >
+                <span className="truncate">
+                  {zone.kind} · h={zone.target_size}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Remove refinement zone"
+                  className="text-red-400 hover:text-red-300 cursor-pointer"
+                  onClick={() =>
+                    setRefinementZones((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
@@ -215,6 +343,8 @@ export function MeshingPanel() {
           </div>
         </div>
       )}
+
+      {activeMesh && <MeshQualityCard meshId={activeMesh.id} />}
     </Card>
   );
 }

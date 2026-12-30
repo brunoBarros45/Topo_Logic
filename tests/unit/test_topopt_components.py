@@ -14,6 +14,7 @@ from topo_logic.domain import (
     ElementType,
     FilterKind,
     ForceLoad,
+    H8Formulation,
     IsotropicMaterial,
     LoadCase,
     PlaneSelector,
@@ -126,7 +127,9 @@ def test_pnorm_stress_adjoint_matches_finite_differences() -> None:
 
     def _eval_pnorm(r_vec: np.ndarray, *, with_grad: bool = False) -> tuple[float, np.ndarray]:
         scale = e_min_ratio + (r_vec**penalty) * (1.0 - e_min_ratio)
-        k_g = assemble_global_stiffness(mesh, mat, element_scale=scale)
+        k_g = assemble_global_stiffness(
+            mesh, mat, element_scale=scale, h8_formulation=H8Formulation.STANDARD
+        )
         k_ff = k_g[free_dofs, :][:, free_dofs].tocsc()
         factor = spla.splu(k_ff)
         u_global = np.zeros(ndof, dtype=np.float64)

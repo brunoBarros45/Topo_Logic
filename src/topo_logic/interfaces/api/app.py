@@ -30,6 +30,7 @@ from topo_logic.interfaces.api.routers import (
     meshes,
     projects,
     studies,
+    vv,
 )
 from topo_logic.interfaces.api.schemas import ErrorEnvelope
 
@@ -109,4 +110,5 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app.include_router(meshes.router)
     app.include_router(studies.router)
     app.include_router(jobs.router)
+    app.include_router(vv.router)
     return app
