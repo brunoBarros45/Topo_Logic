@@ -29,7 +29,9 @@ from topo_logic.infrastructure.exporters import (
     render_fem_html_report,
 )
 from topo_logic.infrastructure.fem import (
+    compute_high_cycle_fatigue,
     extract_binary_field,
+    extract_fatigue_field_binary,
     extract_mode_shape_binary,
     solve_linear_buckling,
     solve_modal_analysis,
@@ -55,6 +57,8 @@ from topo_logic.interfaces.api.dependencies import (
 from topo_logic.interfaces.api.schemas import (
     BucklingResultSummaryResponse,
     BucklingStudyRequest,
+    FatigueResultSummaryResponse,
+    FatigueStudyRequest,
     FemResultSummaryResponse,
     FemStudyCreateRequest,
     FieldHistogramResponse,
@@ -607,6 +611,66 @@ def download_mode_shape_field(
     except (FileNotFoundError, KeyError, ResourceNotFoundError) as exc:
         raise ResourceNotFoundError(
             f"Mode shape {mode_index} for '{artifact_key}' was not found."
+        ) from exc
+    return Response(
+        content=raw_bytes,
+        media_type="application/octet-stream",
+        headers=headers,
+    )
+
+
+@router.post(
+    "/jobs/{job_id}/fatigue",
+    response_model=FatigueResultSummaryResponse,
+)
+def run_fatigue_analysis(
+    job_id: str,
+    body: FatigueStudyRequest,
+    run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
+    container: AppContainer = Depends(get_container),  # noqa: B008
+) -> FatigueResultSummaryResponse:
+    """Run high-cycle Basquin S-N fatigue analysis on a completed static FEM job."""
+    summary, bundle_bytes = run_fem_uc.read_fields_bundle(job_id)
+    primary = summary.load_case_results[0]
+    stress_unit = primary.von_mises_stats.unit
+    inferred_sy = (
+        body.yield_strength
+        if body.yield_strength is not None
+        else max(primary.von_mises_stats.max_value * primary.min_safety_factor, 1.0)
+    )
+    artifact_key = f"fatigue/{job_id}_{uuid.uuid4().hex[:8]}.npz"
+    try:
+        fatigue_summary, npz_bytes = compute_high_cycle_fatigue(
+            job_id=job_id,
+            fields_bundle_bytes=bundle_bytes,
+            yield_strength=inferred_sy,
+            fatigue_endurance_limit=body.endurance_limit,
+            fatigue_basquin_slope=body.basquin_slope,
+            config=body.to_domain(),
+            stress_unit=stress_unit,
+            fields_artifact_key=artifact_key,
+        )
+    except KeyError as exc:
+        raise ResourceNotFoundError(str(exc)) from exc
+    container.storage.save_bytes(artifact_key, npz_bytes)
+    return FatigueResultSummaryResponse.from_domain(fatigue_summary)
+
+
+@router.get("/fatigue/{artifact_key:path}/field/{field_name}")
+def download_fatigue_field(
+    artifact_key: str,
+    field_name: Literal["fatigue_log10_life", "fatigue_safety_factor", "miner_damage"],
+    container: AppContainer = Depends(get_container),  # noqa: B008
+) -> Response:
+    """Download packed little-endian Float32 nodal fatigue contour field."""
+    if not artifact_key.startswith("fatigue/"):
+        raise ResourceNotFoundError("Invalid fatigue artifact key.")
+    try:
+        npz_bytes = container.storage.read_bytes(artifact_key)
+        raw_bytes, headers = extract_fatigue_field_binary(npz_bytes, field_name)
+    except (FileNotFoundError, KeyError, ResourceNotFoundError) as exc:
+        raise ResourceNotFoundError(
+            f"Fatigue field '{field_name}' for '{artifact_key}' was not found."
         ) from exc
     return Response(
         content=raw_bytes,

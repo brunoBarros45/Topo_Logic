@@ -3,6 +3,8 @@ import type {
   BucklingStudyRequest,
   ElementType,
   ErrorEnvelope,
+  FatigueResultSummaryResponse,
+  FatigueStudyRequest,
   FemResultSummaryResponse,
   FemStudyCreateRequest,
   FieldHistogramResponse,
@@ -294,4 +296,16 @@ export const apiClient = {
     fetchBinary(
       `/api/v1/mode-shapes/${artifactKey}/mode/${modeIndex}`,
     ),
+
+  runFatigueAnalysis: (jobId: string, body: FatigueStudyRequest) =>
+    fetchJson<FatigueResultSummaryResponse>(`/api/v1/jobs/${jobId}/fatigue`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  fetchFatigueField: (
+    artifactKey: string,
+    fieldName: "fatigue_log10_life" | "fatigue_safety_factor" | "miner_damage",
+  ) => fetchBinary(`/api/v1/fatigue/${artifactKey}/field/${fieldName}`),
 };

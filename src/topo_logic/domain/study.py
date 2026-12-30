@@ -301,3 +301,68 @@ class BucklingStudyConfig:
                 raise DomainValidationError(
                     f"BucklingStudyConfig load_case_id '{self.load_case_id}' not found."
                 )
+
+
+class MeanStressCorrection(StrEnum):
+    """Mean-stress correction theory for high-cycle S-N fatigue evaluation."""
+
+    GOODMAN = "goodman"
+    GERBER = "gerber"
+    SODERBERG = "soderberg"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class FatigueLoadBlock:
+    """Single cyclic loading block contributing to a Palmgren-Miner spectrum."""
+
+    load_case_id: str
+    cycles: float
+    load_ratio_r: float = 0.0
+    scale_factor: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not self.load_case_id.strip():
+            raise DomainValidationError("FatigueLoadBlock load_case_id must not be empty.")
+        if not math.isfinite(self.cycles) or self.cycles <= 0.0:
+            raise DomainValidationError("FatigueLoadBlock cycles must be finite and positive.")
+        if not math.isfinite(self.load_ratio_r) or self.load_ratio_r > 1.0:
+            raise DomainValidationError("FatigueLoadBlock load_ratio_r must be finite and <= 1.0.")
+        if not math.isfinite(self.scale_factor) or self.scale_factor == 0.0:
+            raise DomainValidationError("FatigueLoadBlock scale_factor must be finite and nonzero.")
+
+
+@dataclass(frozen=True)
+class FatigueStudyConfig:
+    """High-cycle Basquin S-N fatigue configuration with mean-stress & knock-down factors."""
+
+    blocks: tuple[FatigueLoadBlock, ...]
+    mean_stress_correction: MeanStressCorrection = MeanStressCorrection.GOODMAN
+    surface_finish_factor: float = 1.0
+    fdm_anisotropy_factor: float = 1.0
+    ultimate_strength: float | None = None
+    endurance_limit: float | None = None
+    basquin_slope: float | None = None
+    knee_cycles: float = 1e6
+
+    def __post_init__(self) -> None:
+        if not self.blocks:
+            raise DomainValidationError("FatigueStudyConfig requires at least one load block.")
+        if not (0.1 <= self.surface_finish_factor <= 1.0):
+            raise DomainValidationError("surface_finish_factor must be within [0.1, 1.0].")
+        if not (0.1 <= self.fdm_anisotropy_factor <= 1.0):
+            raise DomainValidationError("fdm_anisotropy_factor must be within [0.1, 1.0].")
+        if self.ultimate_strength is not None and (
+            not math.isfinite(self.ultimate_strength) or self.ultimate_strength <= 0.0
+        ):
+            raise DomainValidationError("ultimate_strength must be positive.")
+        if self.endurance_limit is not None and (
+            not math.isfinite(self.endurance_limit) or self.endurance_limit <= 0.0
+        ):
+            raise DomainValidationError("endurance_limit must be positive.")
+        if self.basquin_slope is not None and (
+            not math.isfinite(self.basquin_slope) or self.basquin_slope >= 0.0
+        ):
+            raise DomainValidationError("basquin_slope must be negative (e.g. -0.09).")
+        if not math.isfinite(self.knee_cycles) or self.knee_cycles <= 10.0:
+            raise DomainValidationError("knee_cycles must be > 10.")

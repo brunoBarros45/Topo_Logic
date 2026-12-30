@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { HelpTip } from "@/components/ui/help-tip";
+import { FatigueAnalysisCard } from "@/features/results/FatigueAnalysisCard";
 import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
 import { ScientificPostCard } from "@/features/results/ScientificPostCard";
 import { useT } from "@/i18n/useT";
@@ -154,10 +155,16 @@ export function JobsResultsPanel() {
             </div>
           ))}
           {activeJobId && femQuery.data.load_case_results[0] && (
-            <ScientificPostCard
-              jobId={activeJobId}
-              loadCaseId={femQuery.data.load_case_results[0].load_case_id}
-            />
+            <>
+              <ScientificPostCard
+                jobId={activeJobId}
+                loadCaseId={femQuery.data.load_case_results[0].load_case_id}
+              />
+              <FatigueAnalysisCard
+                jobId={activeJobId}
+                availableLoadCaseIds={femQuery.data.load_case_results.map((lc) => lc.load_case_id)}
+              />
+            </>
           )}
         </Card>
       )}

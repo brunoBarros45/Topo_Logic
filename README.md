@@ -12,7 +12,7 @@
 
 > *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
-> **Current Status:** **Active Alpha (`v0.6.8-alpha`)** — **Phase 4.6.6 Complete** (3D Modal Analysis $\mathbf{K}\boldsymbol{\phi}=\omega^2\mathbf{M}\boldsymbol{\phi}$ with natural frequencies & participation factors, Linear Euler Buckling $(\mathbf{K}+\lambda\mathbf{K}_\sigma)\boldsymbol{\phi}=\mathbf{0}$, and 3D harmonic mode-shape animation), **Phases 4.6.1–4.6.5 Complete**. **Phase 4.6.7** (High-Cycle Fatigue S-N Analysis) is next.
+> **Current Status:** **Active Alpha (`v0.6.9-alpha`)** — **Phase 4.6.7 Complete** (High-Cycle Basquin S-N Fatigue with Goodman/Gerber/Soderberg corrections, Palmgren-Miner multi-block damage, surface & FDM anisotropy knock-downs, and 3D fatigue life/SF contours), **Phases 4.6.1–4.6.6 Complete**. **Phase 4.6.8** (TopOpt Manufacturing Constraints & Mandatory Re-Validation) is next.
 
 ---
 

@@ -26,6 +26,7 @@ import {
   useTopOptSummaryQuery,
 } from "@/api/queries";
 import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
+import { FatigueAnalysisCard } from "@/features/results/FatigueAnalysisCard";
 import { ModalBucklingCard } from "@/features/results/ModalBucklingCard";
 import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
 import { ScientificPostCard } from "@/features/results/ScientificPostCard";
@@ -911,12 +912,18 @@ export function Step4CalculateResults() {
             )}
 
           {activeJobId && femSummary.data?.load_case_results[0] && (
-            <ScientificPostCard
-              jobId={activeJobId}
-              loadCaseId={
-                pp.activeLoadCaseId ?? femSummary.data.load_case_results[0].load_case_id
-              }
-            />
+            <>
+              <ScientificPostCard
+                jobId={activeJobId}
+                loadCaseId={
+                  pp.activeLoadCaseId ?? femSummary.data.load_case_results[0].load_case_id
+                }
+              />
+              <FatigueAnalysisCard
+                jobId={activeJobId}
+                availableLoadCaseIds={femSummary.data.load_case_results.map((lc) => lc.load_case_id)}
+              />
+            </>
           )}
 
           <ModalBucklingCard

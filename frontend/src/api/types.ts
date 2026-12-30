@@ -678,3 +678,47 @@ export interface BucklingStudyRequest extends FemStudyCreateRequest {
   num_modes?: number;
   load_case_id?: string | null;
 }
+
+export type MeanStressCorrection = "goodman" | "gerber" | "soderberg" | "none";
+
+export interface FatigueLoadBlockRequest {
+  load_case_id: string;
+  cycles: number;
+  load_ratio_r: number;
+  scale_factor: number;
+}
+
+export interface FatigueStudyRequest {
+  blocks: FatigueLoadBlockRequest[];
+  mean_stress_correction: MeanStressCorrection;
+  surface_finish_factor?: number;
+  fdm_anisotropy_factor?: number;
+  yield_strength?: number | null;
+  ultimate_strength?: number | null;
+  endurance_limit?: number | null;
+  basquin_slope?: number | null;
+  knee_cycles?: number;
+}
+
+export interface FatigueBlockDamageResponse {
+  load_case_id: string;
+  cycles: number;
+  load_ratio_r: number;
+  max_damage: number;
+  min_life_cycles: number;
+}
+
+export interface FatigueResultSummaryResponse {
+  job_id: string;
+  mean_stress_correction: string;
+  min_life_cycles: number;
+  min_log10_life: number;
+  min_safety_factor: number;
+  max_miner_damage: number;
+  is_infinite_life: boolean;
+  effective_endurance_limit: number;
+  stress_unit: string;
+  assumptions: string[];
+  block_damages: FatigueBlockDamageResponse[];
+  fields_artifact_key: string;
+}

@@ -45,6 +45,8 @@ from topo_logic.domain.results import (
     DiagnosticSeverity,
     EquilibriumCheck,
     EquilibriumStatus,
+    FatigueBlockDamageSummary,
+    FatigueResultSummary,
     FemResultSummary,
     FieldStats,
     LoadCaseFemSummary,
@@ -65,9 +67,12 @@ from topo_logic.domain.results import (
 from topo_logic.domain.study import (
     BandAxis,
     BucklingStudyConfig,
+    FatigueLoadBlock,
+    FatigueStudyConfig,
     FemStudyConfig,
     FilterKind,
     H8Formulation,
+    MeanStressCorrection,
     ModalStudyConfig,
     OptimizerKind,
     RegionMaterialAssignment,
@@ -1165,4 +1170,93 @@ class BucklingResultSummaryResponse(BaseModel):
             modes=[BucklingModeSummaryResponse.from_domain(m) for m in r.modes],
             mode_fields_key=r.mode_fields_key,
             solve_time_ms=r.solve_time_ms,
+        )
+
+
+class FatigueLoadBlockRequest(BaseModel):
+    load_case_id: str = Field(min_length=1)
+    cycles: float = Field(gt=0.0)
+    load_ratio_r: float = Field(default=0.0, le=1.0)
+    scale_factor: float = Field(default=1.0)
+
+    def to_domain(self) -> FatigueLoadBlock:
+        return FatigueLoadBlock(
+            load_case_id=self.load_case_id,
+            cycles=self.cycles,
+            load_ratio_r=self.load_ratio_r,
+            scale_factor=self.scale_factor,
+        )
+
+
+class FatigueStudyRequest(BaseModel):
+    blocks: list[FatigueLoadBlockRequest] = Field(min_length=1)
+    mean_stress_correction: MeanStressCorrection = MeanStressCorrection.GOODMAN
+    surface_finish_factor: float = Field(default=1.0, ge=0.1, le=1.0)
+    fdm_anisotropy_factor: float = Field(default=1.0, ge=0.1, le=1.0)
+    yield_strength: float | None = Field(default=None, gt=0.0)
+    ultimate_strength: float | None = Field(default=None, gt=0.0)
+    endurance_limit: float | None = Field(default=None, gt=0.0)
+    basquin_slope: float | None = Field(default=None, lt=0.0)
+    knee_cycles: float = Field(default=1e6, gt=10.0)
+
+    def to_domain(self) -> FatigueStudyConfig:
+        return FatigueStudyConfig(
+            blocks=tuple(b.to_domain() for b in self.blocks),
+            mean_stress_correction=self.mean_stress_correction,
+            surface_finish_factor=self.surface_finish_factor,
+            fdm_anisotropy_factor=self.fdm_anisotropy_factor,
+            ultimate_strength=self.ultimate_strength,
+            endurance_limit=self.endurance_limit,
+            basquin_slope=self.basquin_slope,
+            knee_cycles=self.knee_cycles,
+        )
+
+
+class FatigueBlockDamageResponse(BaseModel):
+    load_case_id: str
+    cycles: float
+    load_ratio_r: float
+    max_damage: float
+    min_life_cycles: float
+
+    @classmethod
+    def from_domain(cls, b: FatigueBlockDamageSummary) -> FatigueBlockDamageResponse:
+        return cls(
+            load_case_id=b.load_case_id,
+            cycles=b.cycles,
+            load_ratio_r=b.load_ratio_r,
+            max_damage=b.max_damage,
+            min_life_cycles=b.min_life_cycles,
+        )
+
+
+class FatigueResultSummaryResponse(BaseModel):
+    job_id: str
+    mean_stress_correction: str
+    min_life_cycles: float
+    min_log10_life: float
+    min_safety_factor: float
+    max_miner_damage: float
+    is_infinite_life: bool
+    effective_endurance_limit: float
+    stress_unit: str
+    assumptions: list[str]
+    block_damages: list[FatigueBlockDamageResponse]
+    fields_artifact_key: str
+
+    @classmethod
+    def from_domain(cls, r: FatigueResultSummary) -> FatigueResultSummaryResponse:
+        return cls(
+            job_id=r.job_id,
+            mean_stress_correction=r.mean_stress_correction,
+            min_life_cycles=r.min_life_cycles,
+            min_log10_life=r.min_log10_life,
+            min_safety_factor=r.min_safety_factor,
+            max_miner_damage=r.max_miner_damage,
+            is_infinite_life=r.is_infinite_life,
+            effective_endurance_limit=r.effective_endurance_limit,
+            stress_unit=r.stress_unit,
+            assumptions=list(r.assumptions),
+            block_damages=[FatigueBlockDamageResponse.from_domain(b) for b in r.block_damages],
+            fields_artifact_key=r.fields_artifact_key,
         )

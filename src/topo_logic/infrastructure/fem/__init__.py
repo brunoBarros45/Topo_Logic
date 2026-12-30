@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from topo_logic.infrastructure.fem.fatigue import (
+    compute_high_cycle_fatigue,
+    extract_fatigue_field_binary,
+)
 from topo_logic.infrastructure.fem.modal_buckling import (
     assemble_geometric_stiffness,
     assemble_mass_matrix,
@@ -16,7 +20,9 @@ __all__ = [
     "StaticFemSolver",
     "assemble_geometric_stiffness",
     "assemble_mass_matrix",
+    "compute_high_cycle_fatigue",
     "extract_binary_field",
+    "extract_fatigue_field_binary",
     "extract_mode_shape_binary",
     "solve_linear_buckling",
     "solve_modal_analysis",
