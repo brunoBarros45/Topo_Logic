@@ -20,6 +20,8 @@ import type {
   MeshQualityReportResponse,
   ModalResultSummaryResponse,
   ModalStudyRequest,
+  ParametricSweepReportResponse,
+  ParametricSweepRequest,
   PathPlotResponse,
   PreFlightReportResponse,
   ProjectResponse,
@@ -314,5 +316,15 @@ export const apiClient = {
     fetchJson<TopOptRevalidationResponse>(
       `/api/v1/jobs/${jobId}/topopt-revalidate?allowable_stress=${allowableStress}`,
       { method: "POST" },
+    ),
+
+  runParametricSweep: (projectId: string, body: ParametricSweepRequest) =>
+    fetchJson<ParametricSweepReportResponse>(
+      `/api/v1/projects/${projectId}/studies/parametric-sweep`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
     ),
 };

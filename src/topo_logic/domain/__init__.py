@@ -82,6 +82,8 @@ from topo_logic.domain.results import (
     MeshConvergenceReport,
     ModalResultSummary,
     ModeShapeSummary,
+    ParametricSampleResult,
+    ParametricSweepReport,
     PreFlightCheckItem,
     PreFlightReport,
     ReactionSetSummary,
@@ -92,6 +94,7 @@ from topo_logic.domain.results import (
     TopOptIterationEvent,
     TopOptResultSummary,
     TopOptRevalidationSummary,
+    TornadoSensitivityItem,
     WeightSavingsMetrics,
 )
 from topo_logic.domain.study import (
@@ -183,6 +186,8 @@ __all__ = [
     "ModeShapeSummary",
     "NonWatertightMeshError",
     "OptimizerKind",
+    "ParametricSampleResult",
+    "ParametricSweepReport",
     "PlaneSelector",
     "PointProximitySelector",
     "PreFlightCheckItem",
@@ -213,6 +218,7 @@ __all__ = [
     "TopOptRevalidationSummary",
     "TopOptStudyConfig",
     "TopoLogicError",
+    "TornadoSensitivityItem",
     "TorqueLoad",
     "TriangleSetSelector",
     "UnderconstrainedModelError",

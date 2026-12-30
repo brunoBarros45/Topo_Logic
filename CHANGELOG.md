@@ -4,6 +4,12 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.11-alpha] - 2026-12-30 — Phase 4.6.9: Parametric Sweeps, Tornado Sensitivity & Pareto Explorer
+
+### Added
+- **Parametric Sweep & Pareto Engine (`parametric.py`, `domain/results.py`)**: Bounded multi-parameter sweeps (infill %, load scale, load angle, material comparison), exact non-dominated Pareto sorting across mass, compliance, displacement, stress & estimated cost (`$`), and ranked One-At-a-Time Tornado sensitivity items.
+- **API & Recharts UI (`routers/studies.py`, `ParametricParetoPanel.tsx`)**: Added `POST /projects/{id}/studies/parametric-sweep`, interactive Recharts Tornado BarChart, and Pareto Frontier ScatterChart highlighting non-dominated designs.
+
 ## [0.6.10-alpha] - 2026-12-30 — Phase 4.6.8: TopOpt Manufacturing Constraints & Mandatory Re-Validation
 
 ### Added

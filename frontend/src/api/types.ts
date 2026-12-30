@@ -750,3 +750,45 @@ export interface FatigueResultSummaryResponse {
   block_damages: FatigueBlockDamageResponse[];
   fields_artifact_key: string;
 }
+
+export interface ParametricSweepRequest extends FemStudyCreateRequest {
+  infill_values?: number[];
+  load_scales?: number[];
+  load_angles_deg?: number[];
+  material_names?: string[];
+  output_metric?: "max_von_mises" | "max_displacement" | "compliance" | "mass_g";
+}
+
+export interface ParametricSampleResponse {
+  sample_id: string;
+  label: string;
+  parameters: Record<string, number | string>;
+  mass_g: number;
+  compliance: number;
+  max_displacement: number;
+  max_von_mises: number;
+  min_safety_factor: number;
+  estimated_cost_usd: number | null;
+  is_pareto_optimal: boolean;
+}
+
+export interface TornadoSensitivityResponse {
+  parameter: string;
+  low_label: string;
+  high_label: string;
+  baseline_output: number;
+  low_output: number;
+  high_output: number;
+  swing_abs: number;
+  swing_pct: number;
+}
+
+export interface ParametricSweepReportResponse {
+  output_metric: string;
+  displacement_unit: string;
+  stress_unit: string;
+  samples: ParametricSampleResponse[];
+  tornado_items: TornadoSensitivityResponse[];
+  pareto_front_ids: string[];
+  solve_time_ms: number;
+}
