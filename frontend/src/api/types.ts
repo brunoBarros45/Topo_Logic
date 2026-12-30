@@ -631,3 +631,50 @@ export interface ErrorEnvelope {
   message: string;
   details: Record<string, unknown>;
 }
+
+export interface ModeShapeSummaryResponse {
+  mode_index: number;
+  frequency_hz: number;
+  angular_frequency_rad_s: number;
+  participation_x: number;
+  participation_y: number;
+  participation_z: number;
+  max_displacement: number;
+}
+
+export interface ModalResultSummaryResponse {
+  mesh_id: string;
+  num_modes: number;
+  mass_formulation: string;
+  total_mass: number;
+  modes: ModeShapeSummaryResponse[];
+  mode_fields_key: string;
+  solve_time_ms: number;
+}
+
+export interface ModalStudyRequest extends FemStudyCreateRequest {
+  num_modes?: number;
+  mass_formulation?: "lumped" | "consistent";
+}
+
+export interface BucklingModeSummaryResponse {
+  mode_index: number;
+  load_factor: number;
+  is_positive_load: boolean;
+  max_displacement: number;
+}
+
+export interface BucklingResultSummaryResponse {
+  mesh_id: string;
+  load_case_id: string;
+  num_modes: number;
+  critical_load_factor: number | null;
+  modes: BucklingModeSummaryResponse[];
+  mode_fields_key: string;
+  solve_time_ms: number;
+}
+
+export interface BucklingStudyRequest extends FemStudyCreateRequest {
+  num_modes?: number;
+  load_case_id?: string | null;
+}

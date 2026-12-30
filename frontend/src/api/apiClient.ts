@@ -1,4 +1,6 @@
 import type {
+  BucklingResultSummaryResponse,
+  BucklingStudyRequest,
   ElementType,
   ErrorEnvelope,
   FemResultSummaryResponse,
@@ -14,6 +16,8 @@ import type {
   MeshEstimateResponse,
   MeshQuality,
   MeshQualityReportResponse,
+  ModalResultSummaryResponse,
+  ModalStudyRequest,
   PathPlotResponse,
   PreFlightReportResponse,
   ProjectResponse,
@@ -264,5 +268,30 @@ export const apiClient = {
     fetchJson<GeometryAssetResponse>(
       `/api/v1/jobs/${jobId}/promote-to-geometry?unit_system=${encodeURIComponent(unitSystem)}&axis_convention=${encodeURIComponent(axisConvention)}`,
       { method: "POST" },
+    ),
+
+  runModalAnalysis: (projectId: string, body: ModalStudyRequest) =>
+    fetchJson<ModalResultSummaryResponse>(
+      `/api/v1/projects/${projectId}/studies/modal`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+
+  runBucklingAnalysis: (projectId: string, body: BucklingStudyRequest) =>
+    fetchJson<BucklingResultSummaryResponse>(
+      `/api/v1/projects/${projectId}/studies/buckling`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+
+  fetchModeShapeField: (artifactKey: string, modeIndex: number) =>
+    fetchBinary(
+      `/api/v1/mode-shapes/${artifactKey}/mode/${modeIndex}`,
     ),
 };
