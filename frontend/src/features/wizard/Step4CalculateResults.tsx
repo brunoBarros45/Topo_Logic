@@ -8,7 +8,9 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useMemo, useEffect, useId, useRef } from "react";
+import { useMemo, useEffect, useId, useRef, useState } from "react";
+
+import { apiClient } from "@/api/apiClient";
 
 import {
   useFemPreflightMutation,
@@ -121,6 +123,11 @@ export function Step4CalculateResults() {
   const ghostSwId = useId();
   const rotationalSwId = useId();
   const animSwId = useId();
+  const [symPlanes, setSymPlanes] = useState<("X" | "Y" | "Z")[]>([]);
+  const [overhangEnabled, setOverhangEnabled] = useState(false);
+  const [drawEnabled, setDrawEnabled] = useState(false);
+  const [minThickness, setMinThickness] = useState<number>(2.0);
+  const [revalidating, setRevalidating] = useState(false);
 
   const activeMaterial =
     materialsQuery.data?.find((m) => m.id === s.materialPresetId) ?? null;
@@ -280,6 +287,17 @@ export function Step4CalculateResults() {
       stress_constraint: s.stressConstraint,
       design_zones: s.designZones,
       preserve_boundary_regions: true,
+      manufacturing_constraints: {
+        symmetry_planes: symPlanes,
+        overhang_enabled: overhangEnabled,
+        build_axis: "Z",
+        build_direction_sign: 1,
+        max_overhang_angle_deg: 45,
+        draw_direction_enabled: drawEnabled,
+        draw_axis: "Z",
+        draw_direction_sign: 1,
+        min_member_thickness_ratio: minThickness > 1.5 ? minThickness : null,
+      },
     });
     autoSwitchedJobRef.current = null;
     setActiveJobId(job.id);
@@ -592,6 +610,67 @@ export function Step4CalculateResults() {
             onValueChange={([v]) => s.setTopOptField("targetVolumeFraction", v)}
             aria-label={t("targetVolume")}
           />
+          <details className="text-[10px]" data-testid="manufacturing-constraints-panel">
+            <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
+              Restricciones de fabricación (3D / CNC)
+            </summary>
+            <div className="mt-1.5 space-y-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
+              <div className="flex items-center justify-between">
+                <span>Simetría:</span>
+                <div className="flex gap-1">
+                  {(["X", "Y", "Z"] as const).map((ax) => {
+                    const active = symPlanes.includes(ax);
+                    return (
+                      <button
+                        key={ax}
+                        type="button"
+                        onClick={() =>
+                          setSymPlanes((prev) =>
+                            prev.includes(ax) ? prev.filter((p) => p !== ax) : [...prev, ax],
+                          )
+                        }
+                        className={`rounded border px-1.5 py-0.5 font-mono-tech cursor-pointer ${
+                          active
+                            ? "border-sky-500/60 bg-sky-500/20 text-sky-200"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {ax}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>Voladizo máx. 45° (Impresión 3D)</span>
+                <input
+                  type="checkbox"
+                  checked={overhangEnabled}
+                  onChange={(e) => setOverhangEnabled(e.target.checked)}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>Dirección desmolde / CNC (+Z)</span>
+                <input
+                  type="checkbox"
+                  checked={drawEnabled}
+                  onChange={(e) => setDrawEnabled(e.target.checked)}
+                />
+              </label>
+              <div className="flex items-center justify-between gap-2">
+                <span>Espesor mín. (ratio)</span>
+                <span className="font-mono-tech">{minThickness.toFixed(1)}×</span>
+              </div>
+              <Slider
+                min={1.5}
+                max={4.0}
+                step={0.5}
+                value={[minThickness]}
+                onValueChange={([v]) => setMinThickness(v)}
+                aria-label="Espesor mínimo TopOpt"
+              />
+            </div>
+          </details>
           <div className="flex items-center gap-1.5">
             <Button
               variant="secondary"
@@ -947,13 +1026,70 @@ export function Step4CalculateResults() {
 
       {isTopOptCompleted && topoptSummary.data && activeJobId && (
         <Card className="space-y-2 text-xs">
-          <CardTitle>Pieza Optimizada</CardTitle>
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle>Pieza Optimizada</CardTitle>
+            <Badge
+              variant={
+                topoptSummary.data.revalidation_status === "verified"
+                  ? "success"
+                  : topoptSummary.data.revalidation_status === "failed"
+                    ? "destructive"
+                    : "warning"
+              }
+            >
+              {topoptSummary.data.revalidation_status === "verified"
+                ? "Verificado"
+                : topoptSummary.data.revalidation_status === "failed"
+                  ? "Falló"
+                  : "Pendiente re-validación"}
+            </Badge>
+          </div>
+          {(topoptSummary.data.pnorm_stress_value != null ||
+            topoptSummary.data.true_peak_von_mises != null) && (
+            <div className="grid grid-cols-2 gap-1 font-mono-tech text-[10px]">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5">
+                <div className="text-[var(--text-muted)]">P-norm global</div>
+                <div>{topoptSummary.data.pnorm_stress_value?.toFixed(2) ?? "—"}</div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5">
+                <div className="text-[var(--text-muted)]">Pico real vM</div>
+                <div>{topoptSummary.data.true_peak_von_mises?.toFixed(2) ?? "—"}</div>
+              </div>
+            </div>
+          )}
+          {topoptSummary.data.revalidation && (
+            <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5 text-[10px]">
+              {topoptSummary.data.revalidation.message}
+            </div>
+          )}
           {topoptSummary.data.weight_savings && (
             <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-2 text-emerald-300 font-mono-tech">
               Masa ahorrada: {topoptSummary.data.weight_savings.mass_saved_g.toFixed(1)} g
               (−{topoptSummary.data.weight_savings.mass_reduction_percent.toFixed(1)}%)
             </div>
           )}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="w-full"
+            disabled={revalidating}
+            onClick={() => {
+              setRevalidating(true);
+              void apiClient
+                .revalidateTopOptJob(
+                  activeJobId,
+                  activeMaterial?.yield_strength ?? 250,
+                )
+                .then(() => topoptSummary.refetch())
+                .finally(() => setRevalidating(false));
+            }}
+            data-testid="revalidate-topopt-gate-btn"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {revalidating ? "Re-validando..." : "Re-validar diseño (Puerta FEM)"}
+            </span>
+          </Button>
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"

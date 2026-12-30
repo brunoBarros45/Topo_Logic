@@ -25,6 +25,7 @@ import type {
   ProjectResponse,
   TopOptHistoryResponse,
   TopOptResultSummaryResponse,
+  TopOptRevalidationResponse,
   TopOptStudyCreateRequest,
   UnitSystem,
   VolumeMeshResponse,
@@ -308,4 +309,10 @@ export const apiClient = {
     artifactKey: string,
     fieldName: "fatigue_log10_life" | "fatigue_safety_factor" | "miner_damage",
   ) => fetchBinary(`/api/v1/fatigue/${artifactKey}/field/${fieldName}`),
+
+  revalidateTopOptJob: (jobId: string, allowableStress = 250) =>
+    fetchJson<TopOptRevalidationResponse>(
+      `/api/v1/jobs/${jobId}/topopt-revalidate?allowable_stress=${allowableStress}`,
+      { method: "POST" },
+    ),
 };

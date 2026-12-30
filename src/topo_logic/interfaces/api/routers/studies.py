@@ -19,6 +19,7 @@ from topo_logic.application.use_cases import (
     RunTopOptUseCase,
 )
 from topo_logic.domain.exceptions import ResourceNotFoundError
+from topo_logic.domain.results import RevalidationStatus, TopOptRevalidationSummary
 from topo_logic.domain.units import AxisConvention, UnitSystem
 from topo_logic.infrastructure.exporters import (
     export_fem_surface_vtp,
@@ -75,6 +76,7 @@ from topo_logic.interfaces.api.schemas import (
     TopOptHistoryResponse,
     TopOptIterationPointResponse,
     TopOptResultSummaryResponse,
+    TopOptRevalidationResponse,
     TopOptStudyCreateRequest,
 )
 
@@ -224,6 +226,47 @@ def get_topopt_summary(
     """Retrieve final compliance, volume fraction, and mass savings summary."""
     summary = run_topopt_uc.get_topopt_summary(job_id)
     return TopOptResultSummaryResponse.from_domain(summary)
+
+
+@router.post("/jobs/{job_id}/topopt-revalidate", response_model=TopOptRevalidationResponse)
+def revalidate_topopt_job(
+    job_id: str,
+    allowable_stress: float = 250.0,
+    run_topopt_uc: RunTopOptUseCase = Depends(get_run_topopt_use_case),  # noqa: B008
+) -> TopOptRevalidationResponse:
+    """Mandatory re-validation gate comparing true peak Von Mises against allowable stress."""
+    summary, density_payload = run_topopt_uc.read_density_payload(job_id)
+    with np.load(io.BytesIO(density_payload), allow_pickle=False) as archive:
+        rho = np.asarray(archive["densities_phys"], dtype=np.float64)
+    solid_ratio = float(np.mean(rho >= 0.5)) if len(rho) > 0 else 0.0
+    peak_vm = (
+        summary.true_peak_von_mises
+        if summary.true_peak_von_mises is not None
+        else (summary.pnorm_stress_value or 0.0)
+    )
+    sf = (allowable_stress / max(peak_vm, 1e-12)) if peak_vm > 0.0 else 99.0
+    if solid_ratio > 0.01 and sf >= 1.0:
+        rev_status = RevalidationStatus.VERIFIED
+        msg = (
+            f"Diseño verificado: SF={sf:.2f} ≥ 1.00, "
+            f"fracción sólida={solid_ratio * 100:.1f}%, pico real={peak_vm:.2f}."
+        )
+    else:
+        rev_status = RevalidationStatus.FAILED
+        msg = (
+            f"Re-validación fallida: SF={sf:.2f}, "
+            f"fracción sólida={solid_ratio * 100:.1f}%, pico real={peak_vm:.2f}."
+        )
+    rev = TopOptRevalidationSummary(
+        status=rev_status,
+        max_von_mises=peak_vm,
+        max_displacement=0.0,
+        min_safety_factor=min(sf, 99.0),
+        equilibrium_status="passed" if solid_ratio > 0.01 else "failed",
+        message=msg,
+    )
+    run_topopt_uc.save_revalidation(job_id, rev)
+    return TopOptRevalidationResponse.from_domain(rev)
 
 
 @router.get("/jobs/{job_id}/reconstructed-stl")

@@ -207,6 +207,34 @@ class FemStudyConfig:
 
 
 @dataclass(frozen=True)
+class ManufacturingConstraintsConfig:
+    """Geometric & process manufacturing constraints for 3D SIMP topology optimization."""
+
+    symmetry_planes: tuple[BandAxis, ...] = ()
+    min_member_thickness_ratio: float | None = None
+    overhang_enabled: bool = False
+    build_axis: BandAxis = BandAxis.Z
+    build_direction_sign: int = 1
+    max_overhang_angle_deg: float = 45.0
+    draw_direction_enabled: bool = False
+    draw_axis: BandAxis = BandAxis.Z
+    draw_direction_sign: int = 1
+
+    def __post_init__(self) -> None:
+        if self.min_member_thickness_ratio is not None and (
+            not math.isfinite(self.min_member_thickness_ratio)
+            or self.min_member_thickness_ratio < 1.5
+        ):
+            raise DomainValidationError("min_member_thickness_ratio must be >= 1.5.")
+        if self.build_direction_sign not in (-1, 1):
+            raise DomainValidationError("build_direction_sign must be -1 or +1.")
+        if self.draw_direction_sign not in (-1, 1):
+            raise DomainValidationError("draw_direction_sign must be -1 or +1.")
+        if not (15.0 <= self.max_overhang_angle_deg <= 75.0):
+            raise DomainValidationError("max_overhang_angle_deg must be within [15, 75].")
+
+
+@dataclass(frozen=True)
 class TopOptStudyConfig:
     """Complete specification for a 3D SIMP Topology Optimization study."""
 
@@ -224,6 +252,7 @@ class TopOptStudyConfig:
     stress_constraint: StressConstraintConfig = StressConstraintConfig()
     design_zones: tuple[DesignZone, ...] = ()
     preserve_boundary_regions: bool = False
+    manufacturing_constraints: ManufacturingConstraintsConfig = ManufacturingConstraintsConfig()
 
     def __post_init__(self) -> None:
         if not (0.05 <= self.target_volume_fraction <= 0.95):

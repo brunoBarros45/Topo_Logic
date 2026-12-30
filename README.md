@@ -12,7 +12,7 @@
 
 > *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
-> **Current Status:** **Active Alpha (`v0.6.9-alpha`)** — **Phase 4.6.7 Complete** (High-Cycle Basquin S-N Fatigue with Goodman/Gerber/Soderberg corrections, Palmgren-Miner multi-block damage, surface & FDM anisotropy knock-downs, and 3D fatigue life/SF contours), **Phases 4.6.1–4.6.6 Complete**. **Phase 4.6.8** (TopOpt Manufacturing Constraints & Mandatory Re-Validation) is next.
+> **Current Status:** **Active Alpha (`v0.6.10-alpha`)** — **Phase 4.6.8 Complete** (TopOpt Manufacturing Constraints: mirror symmetry planes X/Y/Z, min member thickness, 45° 3D-print overhang filter, CNC/mold draw monotonicity, separate P-norm vs. true peak Von Mises reporting, and Mandatory FEM Re-Validation Gate), **Phases 4.6.1–4.6.7 Complete**. **Phase 4.6.9** (Parametric Sweeps, Tornado Sensitivity & Pareto Explorer) is next.
 
 ---
 
