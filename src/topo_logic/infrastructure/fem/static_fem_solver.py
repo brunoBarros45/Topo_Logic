@@ -32,7 +32,10 @@ from topo_logic.infrastructure.fem.diagnostics import (
     detect_rigid_body_mechanisms,
     run_preflight_diagnostics,
 )
-from topo_logic.infrastructure.fem.elasticity import assemble_global_stiffness
+from topo_logic.infrastructure.fem.elasticity import (
+    assemble_global_stiffness,
+    constitutive_matrix_for_material,
+)
 from topo_logic.infrastructure.fem.linear_solvers import solve_reduced_systems_with_stats
 from topo_logic.infrastructure.fem.postprocess import (
     compute_equilibrium_check,
@@ -117,6 +120,20 @@ class StaticFemSolver:
                     study.section_band.rigid_stiffness_factor
                 )
 
+        element_d_matrices: NDArray[np.float64] | None = None
+        if study.region_materials:
+            base_d = constitutive_matrix_for_material(study.material)
+            element_d_matrices = np.repeat(base_d[None, :, :], len(mesh.elements), axis=0)
+            for rm in study.region_materials:
+                reg = resolved_regions.get(rm.region_id)
+                if reg is None or len(reg.node_indices) == 0:
+                    continue
+                node_mask = np.zeros(len(mesh.nodes), dtype=bool)
+                node_mask[reg.node_indices] = True
+                elem_mask = np.any(node_mask[mesh.elements], axis=1)
+                if np.any(elem_mask):
+                    element_d_matrices[elem_mask] = constitutive_matrix_for_material(rm.material)
+
         if on_progress is not None:
             on_progress(0.40, "Assembling global stiffness matrix K...")
         k_global = assemble_global_stiffness(
@@ -124,6 +141,7 @@ class StaticFemSolver:
             study.material,
             element_scale=element_scale,
             h8_formulation=study.h8_formulation,
+            element_d_matrices=element_d_matrices,
         )
         k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
         k_fc = k_global[free_dofs, :][:, fixed_dofs].tocsc()
@@ -190,9 +208,20 @@ class StaticFemSolver:
             u_nodal = u_global.reshape(-1, 3)
             disp_mag = np.linalg.norm(u_nodal, axis=1)
 
-            _, nodal_vm = recover_nodal_stresses(mesh, study.material, u_global)
+            nodal_stress, nodal_vm = recover_nodal_stresses(
+                mesh, study.material, u_global, element_d_matrices=element_d_matrices
+            )
             eps_stress = 1e-12 * study.material.yield_strength
-            safety_factor = study.material.yield_strength / np.maximum(nodal_vm, eps_stress)
+            sf_iso = study.material.yield_strength / np.maximum(nodal_vm, eps_stress)
+            if study.material.orthotropy is not None and study.material.orthotropy.enabled:
+                ortho = study.material.orthotropy
+                ax_idx = {"X": 0, "Y": 1, "Z": 2}[ortho.layer_axis.value]
+                sigma_layer = np.abs(nodal_stress[:, ax_idx])
+                yield_perp = study.material.yield_strength * ortho.yield_interlayer_ratio
+                sf_layer = yield_perp / np.maximum(sigma_layer, eps_stress)
+                safety_factor = np.minimum(sf_iso, sf_layer)
+            else:
+                safety_factor = sf_iso
             min_sf = float(np.min(safety_factor))
 
             equilibrium = compute_equilibrium_check(

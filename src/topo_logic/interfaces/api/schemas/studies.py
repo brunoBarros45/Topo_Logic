@@ -26,7 +26,14 @@ from topo_logic.domain.boundary import (
 )
 from topo_logic.domain.exceptions import DomainValidationError, ResourceNotFoundError
 from topo_logic.domain.geometry import ElementType, MeshQuality
-from topo_logic.domain.materials import MATERIAL_PRESETS_MM, InfillPattern, IsotropicMaterial
+from topo_logic.domain.materials import (
+    MATERIAL_PRESETS_MM,
+    FdmOrthotropyConfig,
+    InfillPattern,
+    IsotropicMaterial,
+    LayerOrientation,
+    MaterialProvenance,
+)
 from topo_logic.domain.results import (
     ConvergenceLevelResult,
     DiagnosticSeverity,
@@ -48,6 +55,7 @@ from topo_logic.domain.study import (
     FilterKind,
     H8Formulation,
     OptimizerKind,
+    RegionMaterialAssignment,
     SectionBandConfig,
     SolverKind,
     StressConstraintConfig,
@@ -203,8 +211,25 @@ class LoadCaseSchema(BaseModel):
         )
 
 
+class FdmOrthotropySchema(BaseModel):
+    enabled: bool = False
+    layer_axis: LayerOrientation = LayerOrientation.Z
+    e_interlayer_ratio: float = Field(default=0.65, ge=0.1, le=1.0)
+    g_interlayer_ratio: float = Field(default=0.55, ge=0.1, le=1.0)
+    yield_interlayer_ratio: float = Field(default=0.50, ge=0.1, le=1.0)
+
+    def to_domain(self) -> FdmOrthotropyConfig:
+        return FdmOrthotropyConfig(
+            enabled=self.enabled,
+            layer_axis=self.layer_axis,
+            e_interlayer_ratio=self.e_interlayer_ratio,
+            g_interlayer_ratio=self.g_interlayer_ratio,
+            yield_interlayer_ratio=self.yield_interlayer_ratio,
+        )
+
+
 class MaterialInputSchema(BaseModel):
-    """Select an engineering preset by ID or supply custom isotropic constants."""
+    """Select an engineering preset by ID or supply custom isotropic/orthotropic constants."""
 
     preset_id: str | None = None
     name: str | None = None
@@ -215,8 +240,14 @@ class MaterialInputSchema(BaseModel):
     relative_density: float = Field(default=1.0, ge=0.05, le=1.0)
     shell_fraction: float = Field(default=0.0, ge=0.0, le=1.0)
     infill_pattern: InfillPattern = InfillPattern.GYROID
+    provenance: MaterialProvenance = MaterialProvenance.CATALOG
+    cost_per_kg: float | None = Field(default=None, gt=0.0)
+    fatigue_endurance_limit: float | None = Field(default=None, gt=0.0)
+    fatigue_basquin_slope: float | None = Field(default=None, lt=0.0)
+    orthotropy: FdmOrthotropySchema | None = None
 
     def to_domain(self, unit_system: UnitSystem) -> IsotropicMaterial:
+        ortho = self.orthotropy.to_domain() if self.orthotropy is not None else None
         if self.preset_id is not None:
             preset = MATERIAL_PRESETS_MM.get(self.preset_id)
             if preset is None:
@@ -224,7 +255,22 @@ class MaterialInputSchema(BaseModel):
                     f"Material preset '{self.preset_id}' was not found.",
                     details={"preset_id": self.preset_id},
                 )
-            return preset.to_unit_system(unit_system).with_infill(
+            base = preset.to_unit_system(unit_system)
+            if ortho is not None:
+                base = IsotropicMaterial(
+                    name=base.name,
+                    youngs_modulus=base.youngs_modulus,
+                    poissons_ratio=base.poissons_ratio,
+                    yield_strength=base.yield_strength,
+                    density=base.density,
+                    unit_system=base.unit_system,
+                    provenance=base.provenance,
+                    cost_per_kg=base.cost_per_kg,
+                    fatigue_endurance_limit=base.fatigue_endurance_limit,
+                    fatigue_basquin_slope=base.fatigue_basquin_slope,
+                    orthotropy=ortho,
+                )
+            return base.with_infill(
                 self.relative_density,
                 self.infill_pattern,
                 shell_fraction=self.shell_fraction,
@@ -248,10 +294,26 @@ class MaterialInputSchema(BaseModel):
             yield_strength=self.yield_strength,
             density=self.density,
             unit_system=unit_system,
+            provenance=self.provenance,
+            cost_per_kg=self.cost_per_kg,
+            fatigue_endurance_limit=self.fatigue_endurance_limit,
+            fatigue_basquin_slope=self.fatigue_basquin_slope,
+            orthotropy=ortho,
         ).with_infill(
             self.relative_density,
             self.infill_pattern,
             shell_fraction=self.shell_fraction,
+        )
+
+
+class RegionMaterialAssignmentSchema(BaseModel):
+    region_id: str = Field(min_length=1)
+    material: MaterialInputSchema
+
+    def to_domain(self, unit_system: UnitSystem) -> RegionMaterialAssignment:
+        return RegionMaterialAssignment(
+            region_id=self.region_id,
+            material=self.material.to_domain(unit_system),
         )
 
 
@@ -293,6 +355,7 @@ class FemStudyCreateRequest(BaseModel):
     section_band: SectionBandSchema | None = None
     soft_springs: bool = False
     h8_formulation: H8Formulation = H8Formulation.B_BAR
+    region_materials: list[RegionMaterialAssignmentSchema] = Field(default_factory=list)
 
     def to_domain(self) -> FemStudyConfig:
         return FemStudyConfig(
@@ -306,6 +369,7 @@ class FemStudyCreateRequest(BaseModel):
             section_band=self.section_band.to_domain() if self.section_band is not None else None,
             soft_springs=self.soft_springs,
             h8_formulation=self.h8_formulation,
+            region_materials=tuple(rm.to_domain(self.unit_system) for rm in self.region_materials),
         )
 
 

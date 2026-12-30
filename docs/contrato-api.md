@@ -12,7 +12,7 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.6.4a0",
+      "version": "0.6.5a0",
       "execution_mode": "local_first",
       "supported_formats": ["obj", "ply", "step", "stl"],
       "gmsh_available": true,
@@ -22,7 +22,7 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
   - Uso clave: tanto el Frontend Web como el Add-In de Fusion 360 consultan este endpoint al arrancar para verificar conectividad y qué formatos 3D acepta el servidor.
 
 ### 1.2. Catálogo de Materiales Isotrópicos
-- `GET /api/v1/materials?unit_system=mm_N_MPa|m_N_Pa` (`200 OK`) — Lista los presets de ingeniería (`steel_aisi_1020`, `aluminum_6061_t6`, `titanium_ti6al4v`, `pla_generic`, `petg_generic`) convertidos automáticamente al sistema de unidades solicitado (`stress_unit`, `density_unit` y referencia `density_kg_m3`).
+- `GET /api/v1/materials?unit_system=mm_N_MPa|m_N_Pa` (`200 OK`) — Lista los 12 presets de ingeniería (`steel_aisi_1020`, `aluminum_6061_t6`, `aluminum_7075_t6`, `stainless_304`, `titanium_ti6al4v`, `pla_generic`, `petg_generic`, `abs_generic`, `asa_generic`, `nylon_pa12`, `petg_cf`, `tough_resin_sla`) con `provenance`, `cost_per_kg` y constantes de fatiga.
 - `GET /api/v1/materials/{material_id}?unit_system=mm_N_MPa|m_N_Pa` (`200 OK` | `404 ErrorEnvelope`)
 
 ### 1.3. Proyectos

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from topo_logic.domain.materials import IsotropicMaterial
+from topo_logic.domain.materials import IsotropicMaterial, MaterialProvenance
 from topo_logic.domain.units import UnitSystem
 
 
 class MaterialPresetResponse(BaseModel):
-    """Serialized isotropic material preset in the requested consistent unit system."""
+    """Serialized engineering material preset in the requested consistent unit system."""
 
     id: str
     name: str
@@ -21,6 +21,10 @@ class MaterialPresetResponse(BaseModel):
     stress_unit: str
     density_unit: str
     density_kg_m3: float
+    provenance: MaterialProvenance = MaterialProvenance.CATALOG
+    cost_per_kg: float | None = None
+    fatigue_endurance_limit: float | None = None
+    fatigue_basquin_slope: float | None = None
 
     @classmethod
     def from_domain(cls, preset_id: str, material: IsotropicMaterial) -> MaterialPresetResponse:
@@ -38,4 +42,8 @@ class MaterialPresetResponse(BaseModel):
             stress_unit=stress_unit,
             density_unit=density_unit,
             density_kg_m3=density_kg_m3,
+            provenance=material.provenance,
+            cost_per_kg=material.cost_per_kg,
+            fatigue_endurance_limit=material.fatigue_endurance_limit,
+            fatigue_basquin_slope=material.fatigue_basquin_slope,
         )

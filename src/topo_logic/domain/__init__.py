@@ -54,7 +54,14 @@ from topo_logic.domain.jobs import (
     JobStatus,
     ProjectRecord,
 )
-from topo_logic.domain.materials import MATERIAL_PRESETS_MM, InfillPattern, IsotropicMaterial
+from topo_logic.domain.materials import (
+    MATERIAL_PRESETS_MM,
+    FdmOrthotropyConfig,
+    InfillPattern,
+    IsotropicMaterial,
+    LayerOrientation,
+    MaterialProvenance,
+)
 from topo_logic.domain.results import (
     ConvergenceLevelResult,
     DiagnosticSeverity,
@@ -76,6 +83,7 @@ from topo_logic.domain.study import (
     FilterKind,
     H8Formulation,
     OptimizerKind,
+    RegionMaterialAssignment,
     SectionBandConfig,
     SolverKind,
     StressConstraintConfig,
@@ -106,6 +114,7 @@ __all__ = [
     "DomainValidationError",
     "ElementType",
     "EquilibriumCheck",
+    "FdmOrthotropyConfig",
     "FemResultSummary",
     "FemStudyConfig",
     "FieldStats",
@@ -121,10 +130,12 @@ __all__ = [
     "JobCancelledError",
     "JobRecord",
     "JobStatus",
+    "LayerOrientation",
     "LoadCase",
     "LoadCaseFemSummary",
     "LoadDefinition",
     "LocalRefinementZone",
+    "MaterialProvenance",
     "MeshConvergenceReport",
     "MeshDiagnostics",
     "MeshQuality",
@@ -139,6 +150,7 @@ __all__ = [
     "ProjectRecord",
     "QualityHistogramBin",
     "RefinementZoneKind",
+    "RegionMaterialAssignment",
     "RegionSelector",
     "RepairReport",
     "ResourceNotFoundError",

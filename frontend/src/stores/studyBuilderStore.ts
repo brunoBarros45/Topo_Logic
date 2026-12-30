@@ -3,13 +3,16 @@ import { create } from "zustand";
 import type {
   BandAxis,
   BoundaryRegionSchema,
+  CustomMaterialEntry,
   DesignZoneSchema,
   DesignZoneType,
+  FdmOrthotropySchema,
   FilterKind,
   H8Formulation,
   InfillPattern,
   LoadCaseSchema,
   LoadDefinitionSchema,
+  MaterialProvenance,
   OptimizerKind,
   SectionBandSchema,
   SolverKind,
@@ -159,7 +162,13 @@ export interface StudyBuilderState {
     poissons_ratio: number;
     yield_strength: number;
     density: number;
+    provenance: MaterialProvenance;
+    cost_per_kg: number | null;
+    fatigue_endurance_limit: number | null;
+    fatigue_basquin_slope: number | null;
   };
+  customMaterialsLibrary: CustomMaterialEntry[];
+  orthotropy: FdmOrthotropySchema;
 
   regions: RegionWithColor[];
   supports: SupportBCSchema[];
@@ -200,8 +209,13 @@ export interface StudyBuilderState {
   setInfillPattern: (pattern: InfillPattern) => void;
   setCustomMaterialField: (
     field: keyof StudyBuilderState["customMaterial"],
-    val: string | number,
+    val: string | number | null,
   ) => void;
+  saveCustomMaterialToLibrary: () => void;
+  loadCustomMaterialFromLibrary: (id: string) => void;
+  deleteCustomMaterialFromLibrary: (id: string) => void;
+  importCustomMaterialsJson: (entries: CustomMaterialEntry[]) => void;
+  setOrthotropy: (patch: Partial<FdmOrthotropySchema>) => void;
   setPickIntent: (intent: PickIntent) => void;
   setPickingActive: (active: boolean) => void;
   setPickingRegionName: (name: string) => void;
@@ -326,6 +340,25 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     poissons_ratio: 0.33,
     yield_strength: 275,
     density: 2.7e-9,
+    provenance: "estimated",
+    cost_per_kg: 12,
+    fatigue_endurance_limit: 95,
+    fatigue_basquin_slope: -0.09,
+  },
+  customMaterialsLibrary: (() => {
+    try {
+      const raw = localStorage.getItem("topo-custom-materials");
+      return raw ? (JSON.parse(raw) as CustomMaterialEntry[]) : [];
+    } catch {
+      return [];
+    }
+  })(),
+  orthotropy: {
+    enabled: false,
+    layer_axis: "Z",
+    e_interlayer_ratio: 0.65,
+    g_interlayer_ratio: 0.55,
+    yield_interlayer_ratio: 0.5,
   },
 
   regions: [],
@@ -390,6 +423,8 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
       const isMetal =
         materialPresetId === "steel_aisi_1020" ||
         materialPresetId === "aluminum_6061_t6" ||
+        materialPresetId === "aluminum_7075_t6" ||
+        materialPresetId === "stainless_304" ||
         materialPresetId === "titanium_ti6al4v";
       return {
         materialPresetId,
@@ -404,6 +439,76 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   setCustomMaterialField: (field, val) =>
     set((s) => ({
       customMaterial: { ...s.customMaterial, [field]: val },
+    })),
+  saveCustomMaterialToLibrary: () =>
+    set((s) => {
+      const entry: CustomMaterialEntry = {
+        id: nextId("cmat"),
+        name: s.customMaterial.name.trim(),
+        youngs_modulus: s.customMaterial.youngs_modulus,
+        poissons_ratio: s.customMaterial.poissons_ratio,
+        yield_strength: s.customMaterial.yield_strength,
+        density: s.customMaterial.density,
+        provenance: s.customMaterial.provenance,
+        cost_per_kg: s.customMaterial.cost_per_kg,
+        fatigue_endurance_limit: s.customMaterial.fatigue_endurance_limit,
+        fatigue_basquin_slope: s.customMaterial.fatigue_basquin_slope,
+      };
+      const updated = [entry, ...s.customMaterialsLibrary];
+      try {
+        localStorage.setItem("topo-custom-materials", JSON.stringify(updated));
+      } catch {
+        // Non-fatal
+      }
+      return { customMaterialsLibrary: updated };
+    }),
+  loadCustomMaterialFromLibrary: (id) =>
+    set((s) => {
+      const found = s.customMaterialsLibrary.find((e) => e.id === id);
+      if (!found) return {};
+      return {
+        useCustomMaterial: true,
+        customMaterial: {
+          name: found.name,
+          youngs_modulus: found.youngs_modulus,
+          poissons_ratio: found.poissons_ratio,
+          yield_strength: found.yield_strength,
+          density: found.density,
+          provenance: found.provenance ?? "estimated",
+          cost_per_kg: found.cost_per_kg ?? null,
+          fatigue_endurance_limit: found.fatigue_endurance_limit ?? null,
+          fatigue_basquin_slope: found.fatigue_basquin_slope ?? null,
+        },
+      };
+    }),
+  deleteCustomMaterialFromLibrary: (id) =>
+    set((s) => {
+      const updated = s.customMaterialsLibrary.filter((e) => e.id !== id);
+      try {
+        localStorage.setItem("topo-custom-materials", JSON.stringify(updated));
+      } catch {
+        // Non-fatal
+      }
+      return { customMaterialsLibrary: updated };
+    }),
+  importCustomMaterialsJson: (entries) =>
+    set((s) => {
+      const normalized = entries.map((e) => ({
+        ...e,
+        id: e.id || nextId("cmat"),
+        provenance: e.provenance ?? "estimated",
+      }));
+      const updated = [...normalized, ...s.customMaterialsLibrary];
+      try {
+        localStorage.setItem("topo-custom-materials", JSON.stringify(updated));
+      } catch {
+        // Non-fatal
+      }
+      return { customMaterialsLibrary: updated };
+    }),
+  setOrthotropy: (patch) =>
+    set((s) => ({
+      orthotropy: { ...s.orthotropy, ...patch },
     })),
   setPickIntent: (pickIntent) =>
     set({

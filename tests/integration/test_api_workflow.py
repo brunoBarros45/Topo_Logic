@@ -107,7 +107,7 @@ def test_materials_preset_endpoints(app_client: TestClient) -> None:
     resp_mm = app_client.get("/api/v1/materials")
     assert resp_mm.status_code == 200
     presets_mm = resp_mm.json()
-    assert len(presets_mm) == 5
+    assert len(presets_mm) == 12
     steel_mm = next(item for item in presets_mm if item["id"] == "steel_aisi_1020")
     assert steel_mm["unit_system"] == "mm_N_MPa"
     assert steel_mm["stress_unit"] == "MPa"

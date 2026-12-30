@@ -11,6 +11,7 @@ import {
   useSubmitFemMutation,
   useSubmitTopOptMutation,
 } from "@/api/queries";
+import { MaterialEditorCard } from "@/features/materials/MaterialEditorCard";
 import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
 import type {
   DesignZoneType,
@@ -135,6 +136,7 @@ export function StudyBuilderPanel() {
     const coreRelativeDensity = s.infillPercent / 100;
     const shellFraction = infillEst?.shellFraction ?? 0;
 
+    const orthoPayload = s.orthotropy.enabled ? s.orthotropy : null;
     const materialPayload = s.useCustomMaterial
       ? {
           name: s.customMaterial.name,
@@ -145,12 +147,18 @@ export function StudyBuilderPanel() {
           relative_density: coreRelativeDensity,
           shell_fraction: shellFraction,
           infill_pattern: s.infillPattern,
+          provenance: s.customMaterial.provenance,
+          cost_per_kg: s.customMaterial.cost_per_kg,
+          fatigue_endurance_limit: s.customMaterial.fatigue_endurance_limit,
+          fatigue_basquin_slope: s.customMaterial.fatigue_basquin_slope,
+          orthotropy: orthoPayload,
         }
       : {
           preset_id: s.materialPresetId,
           relative_density: coreRelativeDensity,
           shell_fraction: shellFraction,
           infill_pattern: s.infillPattern,
+          orthotropy: orthoPayload,
         };
 
     const plainRegions = s.regions.map(({ id, name, selector }) => ({
@@ -298,6 +306,8 @@ export function StudyBuilderPanel() {
             ))}
           </NativeSelect>
         </div>
+
+        <MaterialEditorCard />
       </Card>
 
       <BandSectionCard />
