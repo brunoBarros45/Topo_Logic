@@ -15,6 +15,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { HelpTip } from "@/components/ui/help-tip";
 import { Input, Label } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   allowedUnitsForLoadKind,
   formatEquivalentSummary,
@@ -34,6 +35,7 @@ export function Step3AppliedLoads() {
     geometriesQuery.data?.find((g) => g.id === activeGeometryId) ?? null;
   const {
     regions,
+    loadCases,
     simpleLoads,
     bandSection,
     pickIntent,
@@ -43,6 +45,7 @@ export function Step3AppliedLoads() {
     setSelectedLoadRegionId,
     addUpperCapLoad,
     addOpposingCapTorques,
+    toggleGravityLoad,
     updateSimpleLoad,
     removeRegion,
   } = useStudyBuilderStore();
@@ -54,6 +57,7 @@ export function Step3AppliedLoads() {
     null;
 
   const isPickingLoad = pickIntent === "load";
+  const gravityEnabled = loadCases[0]?.loads.some((ld) => ld.kind === "gravity") ?? false;
 
   const loadTypes: {
     id: SimpleLoadKind;
@@ -91,6 +95,19 @@ export function Step3AppliedLoads() {
       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
         Tocá una cara para aplicar compresión, tracción, corte o torque en kg o N·m.
       </p>
+
+      <div className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-1.5 text-[11px]">
+        <div className="flex items-center gap-1">
+          <span className="font-medium">{t("gravityLabel")}</span>
+          <HelpTip topic={t("gravityLabel")} text={t("helpGravity")} />
+        </div>
+        <Switch
+          checked={gravityEnabled}
+          onCheckedChange={(checked) => toggleGravityLoad(checked, "-Z")}
+          aria-label={t("gravityLabel")}
+          data-testid="gravity-toggle"
+        />
+      </div>
 
       <Button
         variant={isPickingLoad ? "default" : "secondary"}

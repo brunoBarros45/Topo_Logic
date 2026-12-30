@@ -135,7 +135,7 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
             ok: true,
             json: async () => ({
               status: "ok",
-              version: "0.6.5a0",
+              version: "0.6.6a0",
               execution_mode: "local_first",
               supported_formats: ["stl", "obj", "ply", "step"],
               gmsh_available: true,
@@ -466,5 +466,21 @@ describe("Simple Mode 4-Step Wizard & Mode Toggle", () => {
         .customMaterialsLibrary.some((m) => m.name === "My Custom PETG"),
     ).toBe(true);
     store.setOrthotropy({ enabled: false, layer_axis: "Z", e_interlayer_ratio: 0.65 });
+  });
+
+  it("toggles volumetric gravity load and manages load combinations", () => {
+    const store = useStudyBuilderStore.getState();
+    store.toggleGravityLoad(true, "-Z");
+    expect(
+      useStudyBuilderStore.getState().loadCases[0].loads.some((l) => l.kind === "gravity"),
+    ).toBe(true);
+    store.addLoadCombination({ id: "c-1", name: "Combo 1", factors: [["lc-1", 1.5]] });
+    expect(useStudyBuilderStore.getState().loadCombinations.length).toBe(1);
+    store.removeLoadCombination("c-1");
+    expect(useStudyBuilderStore.getState().loadCombinations.length).toBe(0);
+    store.toggleGravityLoad(false);
+    expect(
+      useStudyBuilderStore.getState().loadCases[0].loads.some((l) => l.kind === "gravity"),
+    ).toBe(false);
   });
 });

@@ -4,6 +4,12 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.6-alpha] - 2026-12-30 — Phase 4.6.4: Advanced Boundary Conditions, Support Sets, Symmetry & Gravity
+
+### Added
+- **Advanced Supports, Local Frames & Vertex Picking (`boundary.py`, `boundary_conditions.py`, `R3fSetupViewport.tsx`, `Step2FixedFaces.tsx`)**: Added `SupportType.ROLLER`, `SupportType.SYMMETRY` ($u_n = 0$ free tangential slip), `SupportType.PINNED`, `PointProximitySelector` (vertex/point 3D picking with CAD coordinate transform), `LocalCoordinateFrame`, and `support_set_name` grouping.
+- **Gravity / Self-Weight & Load Combinations (`boundary.py`, `static_fem_solver.py`, `Step3AppliedLoads.tsx`, `StudyBuilderPanel.tsx`)**: Added volumetric `GravityLoad` conserving total weight $\rho V \mathbf{a}$ and exact linear superposition `LoadCombination` evaluation across static FEM studies.
+
 ## [0.6.5-alpha] - 2026-12-30 — Phase 4.6.3: Custom Material Editor, Expanded Library & FDM Orthotropy
 
 ### Added

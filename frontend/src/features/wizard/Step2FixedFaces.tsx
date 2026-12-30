@@ -1,11 +1,13 @@
 import { Anchor, CheckCircle2, Crosshair, Trash2 } from "lucide-react";
 import { useId } from "react";
 
+import type { SupportType } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { HelpTip } from "@/components/ui/help-tip";
-import { Label } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BandSectionCard } from "@/features/wizard/BandSectionCard";
 import { useT } from "@/i18n/useT";
@@ -21,10 +23,13 @@ export function Step2FixedFaces() {
     bandSection,
     softSprings,
     pickIntent,
+    pickMode,
     highlightedRegionId,
     setPickIntent,
+    setPickMode,
     setHighlightedRegionId,
     setSoftSprings,
+    updateSupport,
     removeRegion,
   } = useStudyBuilderStore();
 
@@ -86,6 +91,27 @@ export function Step2FixedFaces() {
               : "Elegí una o más caras de la pieza que quedan sujetas, atornilladas o inamovibles."}
         </p>
 
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button
+            type="button"
+            variant={pickMode === "face" ? "default" : "outline"}
+            size="sm"
+            className="h-7 text-[11px]"
+            onClick={() => setPickMode("face")}
+          >
+            {t("pickModeFace")}
+          </Button>
+          <Button
+            type="button"
+            variant={pickMode === "vertex" ? "default" : "outline"}
+            size="sm"
+            className="h-7 text-[11px]"
+            onClick={() => setPickMode("vertex")}
+          >
+            {t("pickModeVertex")}
+          </Button>
+        </div>
+
         <Button
           variant={isPickingFixed ? "default" : "secondary"}
           className={`w-full ${
@@ -100,7 +126,13 @@ export function Step2FixedFaces() {
           data-testid="wizard-pick-fixed-btn"
         >
           <Crosshair className="h-4 w-4" aria-hidden="true" />
-          <span>{isPickingFixed ? "Tocá una cara en el 3D..." : t("pickFixedBtn")}</span>
+          <span>
+            {isPickingFixed
+              ? pickMode === "vertex"
+                ? "Tocá un vértice en el 3D..."
+                : "Tocá una cara en el 3D..."
+              : t("pickFixedBtn")}
+          </span>
         </Button>
 
         {fixedRegions.length === 0 ? (
@@ -114,31 +146,81 @@ export function Step2FixedFaces() {
             {fixedRegions.map(({ support, region }, idx) => (
               <li
                 key={`${support.region_id}-${idx}`}
-                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs ${
+                className={`space-y-1.5 rounded-md border px-2.5 py-1.5 text-xs ${
                   highlightedRegionId === support.region_id
                     ? "border-emerald-400 bg-emerald-500/15"
                     : "border-[var(--border-subtle)] bg-[var(--bg-app)]"
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => setHighlightedRegionId(support.region_id)}
-                  className="flex items-center gap-2 text-left truncate cursor-pointer"
-                >
-                  <Anchor className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                  <span className="truncate font-medium">
-                    {region?.name ?? support.region_id}
-                  </span>
-                </button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6"
-                  aria-label={`Remove fixed ${region?.name ?? support.region_id}`}
-                  onClick={() => removeRegion(support.region_id)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </Button>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHighlightedRegionId(support.region_id)}
+                    className="flex items-center gap-2 text-left truncate cursor-pointer"
+                  >
+                    <Anchor className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                    <span className="truncate font-medium">
+                      {region?.name ?? support.region_id}
+                    </span>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    aria-label={`Remove fixed ${region?.name ?? support.region_id}`}
+                    onClick={() => removeRegion(support.region_id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+                <div className="grid grid-cols-2 gap-1 text-[10px]">
+                  <NativeSelect
+                    className="h-6 text-[10px]"
+                    value={support.support_type}
+                    onChange={(e) =>
+                      updateSupport(idx, {
+                        support_type: e.target.value as SupportType,
+                      })
+                    }
+                    aria-label="Support type"
+                  >
+                    <option value="fixed">{t("supportFixed")}</option>
+                    <option value="roller">{t("supportRoller")}</option>
+                    <option value="symmetry">{t("supportSymmetry")}</option>
+                    <option value="pinned">{t("supportPinned")}</option>
+                    <option value="displacement">{t("supportDisplacement")}</option>
+                  </NativeSelect>
+                  <Input
+                    className="h-6 text-[10px]"
+                    placeholder={t("supportSetPlaceholder")}
+                    value={support.support_set_name ?? ""}
+                    onChange={(e) =>
+                      updateSupport(idx, {
+                        support_set_name: e.target.value || null,
+                      })
+                    }
+                  />
+                </div>
+                {support.support_type === "displacement" && (
+                  <div className="grid grid-cols-3 gap-1 text-[10px]">
+                    {(["ux", "uy", "uz"] as const).map((lbl, axis) => (
+                      <Input
+                        key={lbl}
+                        type="number"
+                        step="any"
+                        className="h-6 text-[10px]"
+                        placeholder={lbl}
+                        value={support.prescribed_displacement?.[axis] ?? 0}
+                        onChange={(e) => {
+                          const prev = support.prescribed_displacement ?? [0, 0, 0];
+                          const next: [number, number, number] = [...prev];
+                          next[axis] = Number(e.target.value) || 0;
+                          updateSupport(idx, { prescribed_displacement: next });
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

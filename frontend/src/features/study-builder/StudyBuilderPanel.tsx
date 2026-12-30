@@ -183,6 +183,7 @@ export function StudyBuilderPanel() {
         activeGeometry?.diagnostics.bounds ?? null,
       ),
       soft_springs: s.softSprings,
+      load_combinations: s.loadCombinations,
     };
 
     if (s.studyMode === "static_fem") {
@@ -537,10 +538,25 @@ export function StudyBuilderPanel() {
             />
           </div>
 
+          <div className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1.5 text-[11px]">
+            <div className="flex items-center gap-1">
+              <span>{t("gravityLabel")}</span>
+              <HelpTip topic={t("gravityLabel")} text={t("helpGravity")} />
+            </div>
+            <Switch
+              checked={s.loadCases[0]?.loads.some((ld) => ld.kind === "gravity") ?? false}
+              onCheckedChange={(checked) => s.toggleGravityLoad(checked, "-Z")}
+              aria-label={t("gravityLabel")}
+            />
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {s.supports.map((sup, i) => (
               <Badge key={`${sup.region_id}-${i}`} variant="success">
-                <span>Fix: {sup.region_id}</span>
+                <span>
+                  {sup.support_type}: {sup.region_id}
+                  {sup.support_set_name ? ` [${sup.support_set_name}]` : ""}
+                </span>
                 <button
                   type="button"
                   onClick={() => s.removeSupport(i)}
@@ -559,7 +575,9 @@ export function StudyBuilderPanel() {
                       ? `F[${ld.force_vector.join(",")}]`
                       : ld.kind === "torque"
                         ? `T=${ld.torque_magnitude.toFixed(1)}`
-                        : `P=${ld.magnitude}`}
+                        : ld.kind === "gravity"
+                          ? `g[${ld.acceleration_vector.join(",")}]`
+                          : `P=${ld.magnitude}`}
                   </span>
                   <button
                     type="button"
@@ -573,6 +591,50 @@ export function StudyBuilderPanel() {
               )),
             )}
           </div>
+
+          {s.loadCases.length >= 1 && (
+            <div className="space-y-1 border-t border-[var(--border-subtle)] pt-1.5 text-[10px]">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[var(--text-muted)]">
+                  {t("loadCombinationsTitle")}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-5 px-1.5 text-[10px]"
+                  onClick={() => {
+                    const id = `combo-${s.loadCombinations.length + 1}`;
+                    const factors: [string, number][] = s.loadCases.map((lc, idx) => [
+                      lc.id,
+                      idx === 0 ? 1.2 : 1.6,
+                    ]);
+                    s.addLoadCombination({ id, name: `Combo ${s.loadCombinations.length + 1}`, factors });
+                  }}
+                >
+                  {t("addCombinationBtn")}
+                </Button>
+              </div>
+              {s.loadCombinations.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1.5 py-0.5 font-mono-tech"
+                >
+                  <span>
+                    {c.name}: {c.factors.map(([lid, f]) => `${f}×${lid}`).join(" + ")}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Remove combination"
+                    className="text-red-400 cursor-pointer"
+                    onClick={() => s.removeLoadCombination(c.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {s.studyMode === "topology_optimization" && (

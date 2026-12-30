@@ -81,6 +81,7 @@ class StaticFemSolver:
             resolved_regions,
             study.supports,
             allow_underconstrained=has_band_clamp or study.soft_springs,
+            regions=study.regions,
         )
         fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
             mesh, study.section_band, fixed_dofs, prescribed_vals
@@ -168,7 +169,9 @@ class StaticFemSolver:
         for load_case in study.load_cases:
             if cancellation_token.is_cancelled():
                 raise JobCancelledError("FEM job cancelled during load assembly.")
-            f_ext = assemble_load_vector(mesh, resolved_regions, load_case)
+            f_ext = assemble_load_vector(
+                mesh, resolved_regions, load_case, material=study.material
+            )
             if q_basis is not None:
                 f_ext = project_out_rigid_body_modes(f_ext, q_basis)
             f_ext_list.append(f_ext)
@@ -191,20 +194,15 @@ class StaticFemSolver:
 
         case_summaries: list[LoadCaseFemSummary] = []
         fields_by_case: dict[str, dict[str, NDArray[np.float32]]] = {}
+        u_by_case_id: dict[str, NDArray[np.float64]] = {}
+        f_by_case_id: dict[str, NDArray[np.float64]] = {}
 
-        for idx, load_case in enumerate(study.load_cases):
-            if cancellation_token.is_cancelled():
-                raise JobCancelledError("FEM job cancelled during post-processing.")
-
-            u_global = np.zeros(ndof, dtype=np.float64)
-            u_global[free_dofs] = u_free_list[idx]
-            u_global[fixed_dofs] = prescribed_vals
-            if q_basis is not None:
-                u_global = project_out_rigid_body_modes(u_global, q_basis)
-
-            f_ext = f_ext_list[idx]
+        def _postprocess_one(
+            lc_id: str,
+            u_global: NDArray[np.float64],
+            f_ext: NDArray[np.float64],
+        ) -> None:
             compliance = float(np.dot(u_global, k_global @ u_global))
-
             u_nodal = u_global.reshape(-1, 3)
             disp_mag = np.linalg.norm(u_nodal, axis=1)
 
@@ -227,10 +225,9 @@ class StaticFemSolver:
             equilibrium = compute_equilibrium_check(
                 mesh, k_global, u_global, f_ext, fixed_dofs
             )
-
             case_summaries.append(
                 LoadCaseFemSummary(
-                    load_case_id=load_case.id,
+                    load_case_id=lc_id,
                     compliance=compliance,
                     displacement_stats=summarize_field(disp_mag, length_unit),
                     von_mises_stats=summarize_field(nodal_vm, stress_unit),
@@ -238,12 +235,35 @@ class StaticFemSolver:
                     equilibrium=equilibrium,
                 )
             )
-            fields_by_case[load_case.id] = {
+            fields_by_case[lc_id] = {
                 "displacement": np.asarray(u_nodal, dtype=np.float32),
                 "displacement_magnitude": np.asarray(disp_mag, dtype=np.float32),
                 "von_mises": np.asarray(nodal_vm, dtype=np.float32),
                 "safety_factor": np.asarray(safety_factor, dtype=np.float32),
             }
+
+        for idx, load_case in enumerate(study.load_cases):
+            if cancellation_token.is_cancelled():
+                raise JobCancelledError("FEM job cancelled during post-processing.")
+
+            u_global = np.zeros(ndof, dtype=np.float64)
+            u_global[free_dofs] = u_free_list[idx]
+            u_global[fixed_dofs] = prescribed_vals
+            if q_basis is not None:
+                u_global = project_out_rigid_body_modes(u_global, q_basis)
+
+            f_ext = f_ext_list[idx]
+            u_by_case_id[load_case.id] = u_global
+            f_by_case_id[load_case.id] = f_ext
+            _postprocess_one(load_case.id, u_global, f_ext)
+
+        for combo in study.load_combinations:
+            u_comb = np.zeros(ndof, dtype=np.float64)
+            f_comb = np.zeros(ndof, dtype=np.float64)
+            for lc_id, factor in combo.factors:
+                u_comb += factor * u_by_case_id[lc_id]
+                f_comb += factor * f_by_case_id[lc_id]
+            _postprocess_one(combo.id, u_comb, f_comb)
 
         bundle_bytes = pack_fem_fields_bundle(fields_by_case)
         h8_form_str = (

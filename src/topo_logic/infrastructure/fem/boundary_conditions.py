@@ -13,16 +13,20 @@ from topo_logic.domain.boundary import (
     BoundingBoxSelector,
     CadFaceTagSelector,
     ForceLoad,
+    GravityLoad,
     LoadCase,
     PlaneSelector,
+    PointProximitySelector,
     PressureLoad,
     SupportBC,
+    SupportType,
     SurfacePatchSelector,
     TorqueLoad,
     TriangleSetSelector,
 )
 from topo_logic.domain.exceptions import DomainValidationError, UnderconstrainedModelError
 from topo_logic.domain.geometry import ElementType
+from topo_logic.domain.materials import IsotropicMaterial
 from topo_logic.domain.study import SectionBandConfig
 from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData
 
@@ -199,6 +203,22 @@ def resolve_regions(
                     else tris[surf_indices]
                 )
                 node_indices = np.unique(face_source.ravel()).astype(np.int32)
+        elif isinstance(sel, PointProximitySelector):
+            if len(nodes) == 0:
+                node_indices = np.empty(0, dtype=np.int32)
+            else:
+                node_tree = cKDTree(nodes)
+                hits = node_tree.query_ball_point(
+                    np.asarray(sel.points, dtype=np.float64), sel.radius
+                )
+                collected: list[int] = []
+                for h_list in hits:
+                    collected.extend(h_list)
+                if not collected:
+                    _, nearest_ids = node_tree.query(np.asarray(sel.points, dtype=np.float64))
+                    collected = np.atleast_1d(nearest_ids).astype(int).tolist()
+                node_indices = np.unique(np.asarray(collected, dtype=np.int32))
+            surf_indices = np.empty(0, dtype=np.int32)
         else:
             raise DomainValidationError(f"Unsupported selector type in region '{region.id}'.")
 
@@ -217,24 +237,61 @@ def resolve_regions(
     return resolved
 
 
+def _resolve_support_normal_axis(
+    support: SupportBC,
+    region_def: BoundaryRegion | None,
+) -> int:
+    """Resolve dominant Cartesian normal axis index (0=X, 1=Y, 2=Z) for roller/symmetry."""
+    if support.normal_axis is not None:
+        return int(np.argmax(np.abs(np.asarray(support.normal_axis, dtype=np.float64))))
+    if region_def is not None:
+        sel = region_def.selector
+        if isinstance(sel, PlaneSelector):
+            return int(np.argmax(np.abs(np.asarray(sel.normal, dtype=np.float64))))
+        if isinstance(sel, SurfacePatchSelector):
+            mean_n = np.mean(np.asarray(sel.sample_normals, dtype=np.float64), axis=0)
+            if float(np.linalg.norm(mean_n)) > 1e-12:
+                return int(np.argmax(np.abs(mean_n)))
+    return int(np.argmax(np.asarray(support.restrained_dofs, dtype=np.int32)))
+
+
 def extract_dirichlet_dofs(
     mesh: VolumeMeshData,
     resolved_regions: dict[str, ResolvedRegion],
     supports: tuple[SupportBC, ...],
     *,
     allow_underconstrained: bool = False,
+    regions: tuple[BoundaryRegion, ...] = (),
 ) -> tuple[NDArray[np.int32], NDArray[np.float64]]:
     """Map SupportBC definitions into unique restrained DOF indices and prescribed values."""
+    region_defs = {r.id: r for r in regions}
     dof_values: dict[int, float] = {}
     restrained_axes = [False, False, False]
 
     for support in supports:
         region = resolved_regions[support.region_id]
+        if support.support_type in (SupportType.ROLLER, SupportType.SYMMETRY):
+            norm_axis = _resolve_support_normal_axis(
+                support, region_defs.get(support.region_id)
+            )
+            restrained_axes[norm_axis] = True
+            dofs = 3 * region.node_indices + norm_axis
+            for dof in dofs:
+                dof_values[int(dof)] = 0.0
+            continue
+
+        if support.support_type is SupportType.PINNED:
+            active_dofs = (True, True, True)
+            presc_vals = (0.0, 0.0, 0.0)
+        else:
+            active_dofs = support.restrained_dofs
+            presc_vals = support.prescribed_displacement
+
         for axis in range(3):
-            if not support.restrained_dofs[axis]:
+            if not active_dofs[axis]:
                 continue
             restrained_axes[axis] = True
-            val = float(support.prescribed_displacement[axis])
+            val = float(presc_vals[axis])
             dofs = 3 * region.node_indices + axis
             for dof in dofs:
                 dof_values[int(dof)] = val
@@ -332,16 +389,67 @@ def project_out_rigid_body_modes(
     return np.asarray(vec - q_basis @ (q_basis.T @ vec), dtype=np.float64)
 
 
+def _apply_gravity_load(
+    mesh: VolumeMeshData,
+    material: IsotropicMaterial | None,
+    acceleration_vector: tuple[float, float, float],
+    f_ext: NDArray[np.float64],
+) -> None:
+    """Distribute exact body weight rho * V_e * a equally across element corner nodes."""
+    if material is None:
+        raise DomainValidationError("GravityLoad requires material density to be supplied.")
+    if len(mesh.elements) == 0:
+        return
+    accel = np.asarray(acceleration_vector, dtype=np.float64)
+    rho = float(material.density)
+    n_elem = len(mesh.elements)
+
+    if (
+        mesh.element_type in (ElementType.H8, ElementType.HEX20)
+        and mesh.voxel_pitch is not None
+    ):
+        hx, hy, hz = mesh.voxel_pitch
+        elem_vols = np.full(n_elem, hx * hy * hz, dtype=np.float64)
+        corner_nodes = mesh.elements[:, :8]
+    elif mesh.element_type in (ElementType.C3D4, ElementType.C3D10):
+        c = mesh.nodes[mesh.elements[:, :4]]
+        det = np.einsum(
+            "ij,ij->i", c[:, 1] - c[:, 0], np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 0])
+        )
+        elem_vols = np.abs(det) / 6.0
+        corner_nodes = mesh.elements[:, :4]
+    else:
+        c = mesh.nodes[mesh.elements[:, :8]]
+        v01 = c[:, 1] - c[:, 0]
+        v03 = c[:, 3] - c[:, 0]
+        v04 = c[:, 4] - c[:, 0]
+        elem_vols = np.abs(np.einsum("ij,ij->i", v01, np.cross(v03, v04)))
+        corner_nodes = mesh.elements[:, :8]
+
+    k = corner_nodes.shape[1]
+    nodal_w = (rho * elem_vols / k)[:, None] * accel[None, :]  # (n_elem, 3)
+    for local_idx in range(k):
+        nids = corner_nodes[:, local_idx]
+        np.add.at(f_ext, 3 * nids, nodal_w[:, 0])
+        np.add.at(f_ext, 3 * nids + 1, nodal_w[:, 1])
+        np.add.at(f_ext, 3 * nids + 2, nodal_w[:, 2])
+
+
 def assemble_load_vector(
     mesh: VolumeMeshData,
     resolved_regions: dict[str, ResolvedRegion],
     load_case: LoadCase,
+    *,
+    material: IsotropicMaterial | None = None,
 ) -> NDArray[np.float64]:
     """Assemble global nodal load vector f_ext using tributary-area surface integration."""
     ndof = 3 * len(mesh.nodes)
     f_ext = np.zeros(ndof, dtype=np.float64)
 
     for load in load_case.loads:
+        if isinstance(load, GravityLoad):
+            _apply_gravity_load(mesh, material, load.acceleration_vector, f_ext)
+            continue
         region = resolved_regions[load.region_id]
         if isinstance(load, ForceLoad):
             _apply_force_load(mesh, region, np.asarray(load.force_vector, dtype=np.float64), f_ext)

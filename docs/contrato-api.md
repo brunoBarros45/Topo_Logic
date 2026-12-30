@@ -12,7 +12,7 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
     ```json
     {
       "status": "ok",
-      "version": "0.6.5a0",
+      "version": "0.6.6a0",
       "execution_mode": "local_first",
       "supported_formats": ["obj", "ply", "step", "stl"],
       "gmsh_available": true,
@@ -56,7 +56,7 @@ La API HTTP/WebSocket de `Topo_Logic` es la frontera oficial consumida por el fu
 - `POST /api/v1/projects/{project_id}/studies/fem/convergence` (`200 OK`) — Ejecuta un estudio de convergencia de malla secuencial (`coarse` → `medium` → `fine`) devolviendo errores relativos y detección de posible singularidad de tensiones.
 
 ### 1.6. Estudios FEM Estáticos Multi-Loadcase, Campos `Float32` y Exportación `.vtp`/`.vtu` (Fases 2, 4 y 4.5)
-- `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias), `regions` (`plane`, `bounding_box`, `triangle_set`, `surface_patch`, `cad_face_tag`), `supports` y `load_cases[]` (`force`, `pressure`, `torque`).
+- `POST /api/v1/projects/{project_id}/studies/fem` (`202 Accepted` -> `JobResponse`) — Recibe `geometry_id`, `mesh_id`, `unit_system`, `material` (`preset_id` o constantes propias + `orthotropy` FDM opcional), `region_materials[]`, `regions` (`plane`, `bounding_box`, `triangle_set`, `surface_patch`, `point_proximity`, `cad_face_tag`), `supports` (`fixed`, `roller`, `symmetry`, `pinned`, `displacement`, `support_set_name`, `local_frame`), `load_cases[]` (`force`, `pressure`, `torque`, `gravity`) y `load_combinations[]`.
 - `GET /api/v1/jobs/{job_id}/fem-summary` (`200 OK`) — Devuelve `FemResultSummaryResponse` con `mesh_id`, compliance, rangos de desplazamiento/Von Mises, factor de seguridad mínimo y chequeo de equilibrio estático por caso de carga.
 - `GET /api/v1/jobs/{job_id}/fields/{load_case_id}?field=displacement|displacement_magnitude|von_mises|safety_factor` (`200 OK`, `application/octet-stream`) — Devuelve buffer binario little-endian `Float32` con headers `X-Topo-Dtype`, `X-Topo-Shape`, `X-Topo-Unit`, `X-Topo-Min`, `X-Topo-Max`.
 - `GET /api/v1/jobs/{job_id}/fem-results/{load_case_id}.vtp` (`200 OK`, `application/octet-stream`) — Superficie exterior con todos los `PointData` FEM para renderizado interactivo en `VTK.js`.

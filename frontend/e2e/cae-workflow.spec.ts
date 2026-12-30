@@ -151,7 +151,7 @@ test("Simple Mode 4-step CAE workflow + Advanced Mode TopOpt & Recharts", async 
   await page.getByTestId("ui-mode-advanced-btn").click();
   await page.getByRole("tab", { name: /Modelo|Model/i }).click();
   await page.getByTestId("generate-mesh-btn").click();
-  await expect(page.getByText(/J_min: 1\.000/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/J_min: 1\.000/).first()).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole("tab", { name: /Cargas|Loads/i }).click();
   const modeSelect = page.locator("select").filter({ hasText: /SIMP/i }).first();

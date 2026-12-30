@@ -96,12 +96,54 @@ class SurfacePatchSelector:
             )
 
 
+@dataclass(frozen=True)
+class PointProximitySelector:
+    """Select volume nodes within radius of picked vertices/edges."""
+
+    points: tuple[tuple[float, float, float], ...]
+    radius: float
+
+    def __post_init__(self) -> None:
+        if not self.points:
+            raise DomainValidationError("PointProximitySelector requires at least one point.")
+        for pt in self.points:
+            if not all(math.isfinite(v) for v in pt):
+                raise DomainValidationError("PointProximitySelector points must be finite.")
+        if not math.isfinite(self.radius) or self.radius <= 0.0:
+            raise DomainValidationError(
+                "PointProximitySelector radius must be finite and strictly positive."
+            )
+
+
+@dataclass(frozen=True)
+class LocalCoordinateFrame:
+    """Orthonormal local coordinate frame attached to a support or support set."""
+
+    origin: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    x_axis: tuple[float, float, float] = (1.0, 0.0, 0.0)
+    y_axis: tuple[float, float, float] = (0.0, 1.0, 0.0)
+
+    def __post_init__(self) -> None:
+        if not all(math.isfinite(v) for v in (*self.origin, *self.x_axis, *self.y_axis)):
+            raise DomainValidationError("LocalCoordinateFrame vectors must be finite.")
+        xx, xy, xz = self.x_axis
+        yx, yy, yz = self.y_axis
+        cx = xy * yz - xz * yy
+        cy = xz * yx - xx * yz
+        cz = xx * yy - xy * yx
+        if math.sqrt(cx * cx + cy * cy + cz * cz) <= 1e-9:
+            raise DomainValidationError(
+                "LocalCoordinateFrame x_axis and y_axis must be non-collinear."
+            )
+
+
 RegionSelector = (
     TriangleSetSelector
     | PlaneSelector
     | BoundingBoxSelector
     | CadFaceTagSelector
     | SurfacePatchSelector
+    | PointProximitySelector
 )
 
 
@@ -124,6 +166,8 @@ class SupportType(StrEnum):
     FIXED = "fixed"
     DISPLACEMENT = "displacement"
     SYMMETRY = "symmetry"
+    ROLLER = "roller"
+    PINNED = "pinned"
 
 
 @dataclass(frozen=True)
@@ -134,14 +178,26 @@ class SupportBC:
     support_type: SupportType
     restrained_dofs: tuple[bool, bool, bool] = (True, True, True)
     prescribed_displacement: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    support_set_name: str | None = None
+    local_frame: LocalCoordinateFrame | None = None
+    normal_axis: tuple[float, float, float] | None = None
 
     def __post_init__(self) -> None:
         if not self.region_id.strip():
             raise DomainValidationError("SupportBC region_id must not be empty.")
-        if not any(self.restrained_dofs):
+        if (
+            self.support_type not in (SupportType.ROLLER, SupportType.SYMMETRY)
+            and not any(self.restrained_dofs)
+        ):
             raise DomainValidationError("SupportBC must restrain at least one translational DOF.")
         if not all(math.isfinite(v) for v in self.prescribed_displacement):
             raise DomainValidationError("Prescribed displacements must be finite.")
+        if self.normal_axis is not None:
+            if not all(math.isfinite(v) for v in self.normal_axis):
+                raise DomainValidationError("SupportBC normal_axis must be finite.")
+            nx, ny, nz = self.normal_axis
+            if math.sqrt(nx * nx + ny * ny + nz * nz) <= 0.0:
+                raise DomainValidationError("SupportBC normal_axis must be non-zero.")
 
 
 @dataclass(frozen=True)
@@ -199,7 +255,43 @@ class TorqueLoad:
             raise DomainValidationError("TorqueLoad origin coordinates must be finite.")
 
 
-LoadDefinition = ForceLoad | PressureLoad | TorqueLoad
+@dataclass(frozen=True)
+class GravityLoad:
+    """Volumetric gravity or linear acceleration body load applied to all elements."""
+
+    acceleration_vector: tuple[float, float, float]
+
+    def __post_init__(self) -> None:
+        if not all(math.isfinite(v) for v in self.acceleration_vector):
+            raise DomainValidationError("GravityLoad acceleration_vector must be finite.")
+        ax, ay, az = self.acceleration_vector
+        if math.sqrt(ax * ax + ay * ay + az * az) <= 0.0:
+            raise DomainValidationError(
+                "GravityLoad acceleration_vector must have non-zero magnitude."
+            )
+
+
+LoadDefinition = ForceLoad | PressureLoad | TorqueLoad | GravityLoad
+
+
+@dataclass(frozen=True)
+class LoadCombination:
+    """Linear superposition combination of base load cases."""
+
+    id: str
+    name: str
+    factors: tuple[tuple[str, float], ...]
+
+    def __post_init__(self) -> None:
+        if not self.id.strip() or not self.name.strip():
+            raise DomainValidationError("LoadCombination id and name must not be empty.")
+        if not self.factors:
+            raise DomainValidationError("LoadCombination requires at least one factor entry.")
+        for lc_id, coeff in self.factors:
+            if not lc_id.strip():
+                raise DomainValidationError("LoadCombination load_case_id must be non-empty.")
+            if not math.isfinite(coeff):
+                raise DomainValidationError("LoadCombination factor must be finite.")
 
 
 @dataclass(frozen=True)
