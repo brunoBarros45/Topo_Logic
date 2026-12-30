@@ -272,11 +272,13 @@ function EngineeringScene({
     patchMetadata,
     simpleLoads,
     pickIntent,
+    pickMode,
     pickingActive,
     pickingRegionName,
     creaseAngleDeg,
     highlightedRegionId,
     addFloodFillRegion,
+    addPointRegion,
     addSimpleFixedFace,
     addSimpleLoadFace,
     setPickIntent,
@@ -358,6 +360,19 @@ function EngineeringScene({
       return;
     }
     e.stopPropagation();
+    if (pickMode === "vertex") {
+      const pt = sceneToCad(e.point, isZUp);
+      const radius = Math.max(resource.radius * 0.06, 1e-4);
+      addPointRegion(
+        `Vertex (${pt.map((v) => v.toFixed(1)).join(",")})`,
+        pt,
+        radius,
+        pickIntent === "fixed" ? "pinned" : undefined,
+      );
+      announce("Vertex/point selected");
+      setHoverTris(null);
+      return;
+    }
     const picked = floodFillTriangles(
       resource.adjacency,
       e.faceIndex,
@@ -529,7 +544,7 @@ function EngineeringScene({
             if (reg.selector.kind === "plane") {
               const hasSup = supports.some((s) => s.region_id === reg.id);
               const hasLoad = loadCases.some((lc) =>
-                lc.loads.some((l) => l.region_id === reg.id),
+                lc.loads.some((l) => l.kind !== "gravity" && l.region_id === reg.id),
               );
               const glyphColor = hasSup ? "#22c55e" : hasLoad ? "#f59e0b" : reg.color;
               const [px, py, pz] = reg.selector.point;

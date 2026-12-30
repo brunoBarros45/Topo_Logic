@@ -417,6 +417,7 @@ def run_preflight_diagnostics(
             resolved,
             study.supports,
             allow_underconstrained=has_band_clamp or study.soft_springs,
+            regions=study.regions,
         )
         fixed_dofs, prescribed = resolve_section_band_dirichlet(
             mesh, study.section_band, fixed_dofs, prescribed
@@ -428,7 +429,7 @@ def run_preflight_diagnostics(
         # Check non-zero load vectors
         total_load_norm = 0.0
         for lc in study.load_cases:
-            f_ext = assemble_load_vector(mesh, resolved, lc)
+            f_ext = assemble_load_vector(mesh, resolved, lc, material=study.material)
             total_load_norm += float(np.linalg.norm(f_ext))
         if total_load_norm == 0.0 and not bool(np.any(prescribed != 0.0)):
             checks.append(

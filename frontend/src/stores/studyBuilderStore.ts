@@ -11,6 +11,7 @@ import type {
   H8Formulation,
   InfillPattern,
   LoadCaseSchema,
+  LoadCombinationSchema,
   LoadDefinitionSchema,
   MaterialProvenance,
   OptimizerKind,
@@ -18,6 +19,7 @@ import type {
   SolverKind,
   StressConstraintSchema,
   SupportBCSchema,
+  SupportType,
   UnitSystem,
 } from "@/api/types";
 import type { FacePatchSummary } from "@/engine/floodFillPicker";
@@ -173,12 +175,14 @@ export interface StudyBuilderState {
   regions: RegionWithColor[];
   supports: SupportBCSchema[];
   loadCases: LoadCaseSchema[];
+  loadCombinations: LoadCombinationSchema[];
   designZones: DesignZoneSchema[];
   patchMetadata: Record<string, PatchVisualMetadata>;
   simpleLoads: Record<string, SimpleLoadConfig>;
 
   // Interactive picking state
   pickIntent: PickIntent;
+  pickMode: "face" | "vertex";
   pickingActive: boolean;
   pickingRegionName: string;
   creaseAngleDeg: number;
@@ -217,7 +221,18 @@ export interface StudyBuilderState {
   importCustomMaterialsJson: (entries: CustomMaterialEntry[]) => void;
   setOrthotropy: (patch: Partial<FdmOrthotropySchema>) => void;
   setPickIntent: (intent: PickIntent) => void;
+  setPickMode: (mode: "face" | "vertex") => void;
   setPickingActive: (active: boolean) => void;
+  addPointRegion: (
+    name: string,
+    point: [number, number, number],
+    radius: number,
+    asSupport?: SupportType,
+  ) => string;
+  updateSupport: (index: number, patch: Partial<SupportBCSchema>) => void;
+  toggleGravityLoad: (enabled: boolean, axis?: "-Z" | "-Y" | "-X") => void;
+  addLoadCombination: (combo: LoadCombinationSchema) => void;
+  removeLoadCombination: (id: string) => void;
   setPickingRegionName: (name: string) => void;
   setCreaseAngleDeg: (deg: number) => void;
   setHighlightedRegionId: (id: string | null) => void;
@@ -316,7 +331,9 @@ function syncSimpleLoadInCases(
     weight: 1.0,
     loads: [],
   };
-  const others = first.loads.filter((ld) => ld.region_id !== cfg.regionId);
+  const others = first.loads.filter(
+    (ld) => ld.kind === "gravity" || ld.region_id !== cfg.regionId,
+  );
   const updatedFirst: LoadCaseSchema = {
     ...first,
     loads: [...others, compiled],
@@ -364,11 +381,13 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   regions: [],
   supports: [],
   loadCases: [{ id: "lc-1", name: "Load Case 1", weight: 1.0, loads: [] }],
+  loadCombinations: [],
   designZones: [],
   patchMetadata: {},
   simpleLoads: {},
 
   pickIntent: null,
+  pickMode: "face",
   pickingActive: false,
   pickingRegionName: "Selected Face",
   creaseAngleDeg: 25,
@@ -515,6 +534,63 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
       pickIntent,
       pickingActive: pickIntent !== null,
     }),
+  setPickMode: (pickMode) => set({ pickMode }),
+  addPointRegion: (name, point, radius, asSupport) => {
+    const id = nextId("pt");
+    set((s) => {
+      const color = REGION_PALETTE[s.regions.length % REGION_PALETTE.length];
+      const nextSupports = asSupport
+        ? [...s.supports, { region_id: id, support_type: asSupport }]
+        : s.supports;
+      return {
+        highlightedRegionId: id,
+        regions: [
+          ...s.regions,
+          {
+            id,
+            name: name.trim() || id,
+            color,
+            selector: {
+              kind: "point_proximity",
+              points: [point],
+              radius,
+            },
+          },
+        ],
+        supports: nextSupports,
+      };
+    });
+    return id;
+  },
+  updateSupport: (index, patch) =>
+    set((s) => ({
+      supports: s.supports.map((sup, i) => (i === index ? { ...sup, ...patch } : sup)),
+    })),
+  toggleGravityLoad: (enabled, axis = "-Z") =>
+    set((s) => {
+      const g = s.unitSystem === "mm_N_MPa" ? 9810.0 : 9.81;
+      const vec: [number, number, number] =
+        axis === "-Y" ? [0, -g, 0] : axis === "-X" ? [-g, 0, 0] : [0, 0, -g];
+      const first = s.loadCases[0] ?? {
+        id: "lc-1",
+        name: "Load Case 1",
+        weight: 1.0,
+        loads: [],
+      };
+      const withoutGravity = first.loads.filter((ld) => ld.kind !== "gravity");
+      const nextLoads = enabled
+        ? [...withoutGravity, { kind: "gravity" as const, acceleration_vector: vec }]
+        : withoutGravity;
+      return {
+        loadCases: [{ ...first, loads: nextLoads }, ...s.loadCases.slice(1)],
+      };
+    }),
+  addLoadCombination: (combo) =>
+    set((s) => ({ loadCombinations: [...s.loadCombinations, combo] })),
+  removeLoadCombination: (id) =>
+    set((s) => ({
+      loadCombinations: s.loadCombinations.filter((c) => c.id !== id),
+    })),
   setPickingActive: (pickingActive) =>
     set((s) => ({
       pickingActive,
@@ -955,7 +1031,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
           s.selectedLoadRegionId === id ? null : s.selectedLoadRegionId,
         loadCases: s.loadCases.map((lc) => ({
           ...lc,
-          loads: lc.loads.filter((ld) => ld.region_id !== id),
+          loads: lc.loads.filter((ld) => ld.kind === "gravity" || ld.region_id !== id),
         })),
         highlightedRegionId: s.highlightedRegionId === id ? null : s.highlightedRegionId,
       };

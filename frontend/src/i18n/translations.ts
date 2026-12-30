@@ -297,6 +297,19 @@ export const TRANSLATIONS = {
     importJsonBtn: "Importar JSON",
     helpOrthotropy:
       "Modela impresión 3D FDM transversalmente isotrópica: reduce módulo elástico, cortante y resistencia entre capas respecto al plano de impresión.",
+    pickModeFace: "Cara",
+    pickModeVertex: "Vértice / Punto",
+    supportFixed: "Empotrado (Fixed)",
+    supportRoller: "Rodillo / Deslizante (u_n=0)",
+    supportSymmetry: "Simetría (u_n=0)",
+    supportPinned: "Articulado (Pinned)",
+    supportDisplacement: "Desplazamiento prescrito",
+    supportSetPlaceholder: "Conjunto de apoyos (opcional)",
+    gravityLabel: "Gravedad / Peso propio",
+    helpGravity:
+      "Aplica la aceleración de la gravedad (-9.81 m/s² / -9810 mm/s²) sobre todos los elementos usando la densidad del material.",
+    loadCombinationsTitle: "Combinaciones de carga",
+    addCombinationBtn: "+ Combinación",
   },
   en: {
     appName: "Topo_Logic",
@@ -593,6 +606,19 @@ export const TRANSLATIONS = {
     importJsonBtn: "Import JSON",
     helpOrthotropy:
       "Models transversely isotropic FDM 3D prints by reducing elastic modulus, shear modulus, and yield strength across the build-layer axis.",
+    pickModeFace: "Face",
+    pickModeVertex: "Vertex / Point",
+    supportFixed: "Fixed",
+    supportRoller: "Roller / Sliding (u_n=0)",
+    supportSymmetry: "Symmetry (u_n=0)",
+    supportPinned: "Pinned / Hinge",
+    supportDisplacement: "Prescribed displacement",
+    supportSetPlaceholder: "Support set name (optional)",
+    gravityLabel: "Gravity / Self-weight",
+    helpGravity:
+      "Applies gravity acceleration (-9.81 m/s² / -9810 mm/s²) across all elements using the material density.",
+    loadCombinationsTitle: "Load combinations",
+    addCombinationBtn: "+ Combination",
   },
 } as const;
 

@@ -13,9 +13,13 @@ from topo_logic.domain.boundary import (
     DesignZone,
     DesignZoneType,
     ForceLoad,
+    GravityLoad,
     LoadCase,
+    LoadCombination,
     LoadDefinition,
+    LocalCoordinateFrame,
     PlaneSelector,
+    PointProximitySelector,
     PressureLoad,
     RegionSelector,
     SupportBC,
@@ -95,12 +99,32 @@ class SurfacePatchSelectorSchema(BaseModel):
     search_radius: float = Field(gt=0.0)
 
 
+class PointProximitySelectorSchema(BaseModel):
+    kind: Literal["point_proximity"] = "point_proximity"
+    points: list[tuple[float, float, float]] = Field(min_length=1)
+    radius: float = Field(gt=0.0)
+
+
+class LocalCoordinateFrameSchema(BaseModel):
+    origin: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    x_axis: tuple[float, float, float] = (1.0, 0.0, 0.0)
+    y_axis: tuple[float, float, float] = (0.0, 1.0, 0.0)
+
+    def to_domain(self) -> LocalCoordinateFrame:
+        return LocalCoordinateFrame(
+            origin=self.origin,
+            x_axis=self.x_axis,
+            y_axis=self.y_axis,
+        )
+
+
 RegionSelectorSchema = Annotated[
     TriangleSetSelectorSchema
     | PlaneSelectorSchema
     | BoundingBoxSelectorSchema
     | CadFaceTagSelectorSchema
-    | SurfacePatchSelectorSchema,
+    | SurfacePatchSelectorSchema
+    | PointProximitySelectorSchema,
     Field(discriminator="kind"),
 ]
 
@@ -131,6 +155,11 @@ class BoundaryRegionSchema(BaseModel):
                 sample_normals=tuple(self.selector.sample_normals),
                 search_radius=self.selector.search_radius,
             )
+        elif isinstance(self.selector, PointProximitySelectorSchema):
+            sel = PointProximitySelector(
+                points=tuple(self.selector.points),
+                radius=self.selector.radius,
+            )
         else:
             sel = CadFaceTagSelector(tuple(self.selector.face_tags))
         return BoundaryRegion(id=self.id, name=self.name, selector=sel)
@@ -141,6 +170,9 @@ class SupportBCSchema(BaseModel):
     support_type: SupportType = SupportType.FIXED
     restrained_dofs: tuple[bool, bool, bool] = (True, True, True)
     prescribed_displacement: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    support_set_name: str | None = None
+    local_frame: LocalCoordinateFrameSchema | None = None
+    normal_axis: tuple[float, float, float] | None = None
 
     def to_domain(self) -> SupportBC:
         return SupportBC(
@@ -148,6 +180,9 @@ class SupportBCSchema(BaseModel):
             support_type=self.support_type,
             restrained_dofs=self.restrained_dofs,
             prescribed_displacement=self.prescribed_displacement,
+            support_set_name=self.support_set_name,
+            local_frame=self.local_frame.to_domain() if self.local_frame is not None else None,
+            normal_axis=self.normal_axis,
         )
 
 
@@ -171,8 +206,26 @@ class TorqueLoadSchema(BaseModel):
     origin: tuple[float, float, float] | None = None
 
 
+class GravityLoadSchema(BaseModel):
+    kind: Literal["gravity"] = "gravity"
+    acceleration_vector: tuple[float, float, float]
+
+
+class LoadCombinationSchema(BaseModel):
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    factors: list[tuple[str, float]] = Field(min_length=1)
+
+    def to_domain(self) -> LoadCombination:
+        return LoadCombination(
+            id=self.id,
+            name=self.name,
+            factors=tuple(self.factors),
+        )
+
+
 LoadDefinitionSchema = Annotated[
-    ForceLoadSchema | PressureLoadSchema | TorqueLoadSchema,
+    ForceLoadSchema | PressureLoadSchema | TorqueLoadSchema | GravityLoadSchema,
     Field(discriminator="kind"),
 ]
 
@@ -194,6 +247,8 @@ class LoadCaseSchema(BaseModel):
                 domain_loads.append(
                     PressureLoad(region_id=load.region_id, magnitude=load.magnitude)
                 )
+            elif isinstance(load, GravityLoadSchema):
+                domain_loads.append(GravityLoad(acceleration_vector=load.acceleration_vector))
             else:
                 domain_loads.append(
                     TorqueLoad(
@@ -356,6 +411,7 @@ class FemStudyCreateRequest(BaseModel):
     soft_springs: bool = False
     h8_formulation: H8Formulation = H8Formulation.B_BAR
     region_materials: list[RegionMaterialAssignmentSchema] = Field(default_factory=list)
+    load_combinations: list[LoadCombinationSchema] = Field(default_factory=list)
 
     def to_domain(self) -> FemStudyConfig:
         return FemStudyConfig(
@@ -370,6 +426,7 @@ class FemStudyCreateRequest(BaseModel):
             soft_springs=self.soft_springs,
             h8_formulation=self.h8_formulation,
             region_materials=tuple(rm.to_domain(self.unit_system) for rm in self.region_materials),
+            load_combinations=tuple(c.to_domain() for c in self.load_combinations),
         )
 
 

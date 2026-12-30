@@ -198,6 +198,7 @@ export function Step4CalculateResults() {
       activeGeometry?.diagnostics.bounds ?? null,
     ),
     soft_springs: s.softSprings,
+    load_combinations: s.loadCombinations,
   });
 
   const handleRunPreflight = async () => {

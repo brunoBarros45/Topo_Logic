@@ -100,7 +100,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - Expanded library (`ABS`, `ASA`, `Nylon PA12`, `PETG-CF`, `Tough Resin`, `Stainless 304`, `Aluminum 7075-T6`).
 - Transversely isotropic **FDM Orthotropic Material** model (layer orientation `X`/`Y`/`Z`, in-plane vs. inter-layer $E_\parallel / E_\perp$ and $\sigma_{z,\text{layer}}$) + optional per-region material assignment.
 
-### Phase 4.6.4 — Advanced Boundary Conditions, Support Sets, Symmetry & Gravity
+### Phase 4.6.4 — Advanced Boundary Conditions, Support Sets, Symmetry & Gravity ✅ Done
 - Additional supports in Simple & Advanced modes: **Roller / Sliding**, **Symmetry Plane ($u_n = 0$)**, **Pinned / Hinge**, and **Prescribed Displacement**, plus **edge and vertex picking**.
 - Explicit **Support Sets** grouping constraints on faces/regions with **local support coordinate systems** and consistent handling of non-zero prescribed displacements.
 - Volumetric **Gravity / Self-Weight** & linear acceleration loads, plus intuitive multi-loadcase management and **load combinations** across both UI modes.

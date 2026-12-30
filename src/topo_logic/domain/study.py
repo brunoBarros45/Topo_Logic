@@ -6,7 +6,14 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 
-from topo_logic.domain.boundary import BoundaryRegion, DesignZone, LoadCase, SupportBC
+from topo_logic.domain.boundary import (
+    BoundaryRegion,
+    DesignZone,
+    GravityLoad,
+    LoadCase,
+    LoadCombination,
+    SupportBC,
+)
 from topo_logic.domain.exceptions import DomainValidationError
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.materials import IsotropicMaterial
@@ -140,6 +147,7 @@ class FemStudyConfig:
     soft_springs: bool = False
     h8_formulation: H8Formulation = H8Formulation.B_BAR
     region_materials: tuple[RegionMaterialAssignment, ...] = ()
+    load_combinations: tuple[LoadCombination, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.geometry_id.strip():
@@ -173,9 +181,26 @@ class FemStudyConfig:
 
         for load_case in self.load_cases:
             for load in load_case.loads:
+                if isinstance(load, GravityLoad):
+                    continue
                 if load.region_id not in known_regions:
                     raise DomainValidationError(
                         f"Load '{load_case.id}' references unknown region_id '{load.region_id}'."
+                    )
+
+        known_load_cases = set(load_case_ids)
+        combo_ids = [combo.id for combo in self.load_combinations]
+        if len(combo_ids) != len(set(combo_ids)):
+            raise DomainValidationError("LoadCombination IDs within a study must be unique.")
+        for combo in self.load_combinations:
+            if combo.id in known_load_cases:
+                raise DomainValidationError(
+                    f"LoadCombination id '{combo.id}' collides with an existing LoadCase id."
+                )
+            for lc_id, _coeff in combo.factors:
+                if lc_id not in known_load_cases:
+                    raise DomainValidationError(
+                        f"LoadCombination '{combo.id}' references unknown load_case_id '{lc_id}'."
                     )
 
 

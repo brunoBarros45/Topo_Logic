@@ -196,6 +196,7 @@ export function LoadGlyphs3D({
       {/* 3D Force / Pressure / Torque arrows */}
       {loadCases.flatMap((lc) =>
         lc.loads.map((load, i) => {
+          if (load.kind === "gravity") return null;
           const meta = patchMetadata[load.region_id];
           const reg = regions.find((r) => r.id === load.region_id);
           const origin: [number, number, number] | null = meta

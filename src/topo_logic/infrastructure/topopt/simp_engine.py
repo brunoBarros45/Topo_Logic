@@ -11,7 +11,7 @@ import scipy.sparse.linalg as spla
 from numpy.typing import NDArray
 
 from topo_logic.application.ports.execution import CancellationToken
-from topo_logic.domain.boundary import BoundingBoxSelector, DesignZoneType
+from topo_logic.domain.boundary import BoundingBoxSelector, DesignZoneType, GravityLoad
 from topo_logic.domain.exceptions import DomainValidationError, JobCancelledError
 from topo_logic.domain.geometry import ElementType
 from topo_logic.domain.results import (
@@ -82,6 +82,7 @@ class SimpTopologyOptimizer:
             resolved_regions,
             fem_cfg.supports,
             allow_underconstrained=bool(band and band.fix_lower_cap) or fem_cfg.soft_springs,
+            regions=fem_cfg.regions,
         )
         fixed_dofs, prescribed_vals = resolve_section_band_dirichlet(
             mesh, band, fixed_dofs, prescribed_vals
@@ -101,7 +102,7 @@ class SimpTopologyOptimizer:
         f_free_list: list[NDArray[np.float64]] = []
         weights: list[float] = []
         for lc in fem_cfg.load_cases:
-            f_ext = assemble_load_vector(mesh, resolved_regions, lc)
+            f_ext = assemble_load_vector(mesh, resolved_regions, lc, material=fem_cfg.material)
             if q_basis is not None:
                 f_ext = project_out_rigid_body_modes(f_ext, q_basis)
             f_free_list.append(f_ext[free_dofs])
@@ -133,7 +134,8 @@ class SimpTopologyOptimizer:
             bc_region_ids = {sup.region_id for sup in fem_cfg.supports}
             for lc in fem_cfg.load_cases:
                 for ld in lc.loads:
-                    bc_region_ids.add(ld.region_id)
+                    if not isinstance(ld, GravityLoad):
+                        bc_region_ids.add(ld.region_id)
             bc_node_mask = np.zeros(len(mesh.nodes), dtype=bool)
             for rid in bc_region_ids:
                 reg_resolved = resolved_regions.get(rid)

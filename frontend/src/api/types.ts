@@ -102,7 +102,7 @@ export interface MeshConvergenceReportResponse {
 export type SolverKind = "auto" | "direct" | "pcg_amg";
 export type FilterKind = "cone_density" | "heaviside_projection";
 export type OptimizerKind = "oc" | "mma";
-export type SupportType = "fixed" | "displacement";
+export type SupportType = "fixed" | "displacement" | "symmetry" | "roller" | "pinned";
 export type DesignZoneType = "passive_solid" | "passive_void";
 export type StudyType = "static_fem" | "topology_optimization";
 export type JobStatus =
@@ -264,7 +264,18 @@ export type RegionSelectorSchema =
       sample_points: [number, number, number][];
       sample_normals: [number, number, number][];
       search_radius: number;
+    }
+  | {
+      kind: "point_proximity";
+      points: [number, number, number][];
+      radius: number;
     };
+
+export interface LocalCoordinateFrameSchema {
+  origin: [number, number, number];
+  x_axis: [number, number, number];
+  y_axis: [number, number, number];
+}
 
 export interface BoundaryRegionSchema {
   id: string;
@@ -277,6 +288,9 @@ export interface SupportBCSchema {
   support_type: SupportType;
   restrained_dofs?: [boolean, boolean, boolean];
   prescribed_displacement?: [number, number, number];
+  support_set_name?: string | null;
+  local_frame?: LocalCoordinateFrameSchema | null;
+  normal_axis?: [number, number, number] | null;
 }
 
 export type LoadDefinitionSchema =
@@ -296,7 +310,17 @@ export type LoadDefinitionSchema =
       torque_magnitude: number;
       axis?: [number, number, number] | null;
       origin?: [number, number, number] | null;
+    }
+  | {
+      kind: "gravity";
+      acceleration_vector: [number, number, number];
     };
+
+export interface LoadCombinationSchema {
+  id: string;
+  name: string;
+  factors: [string, number][];
+}
 
 export interface LoadCaseSchema {
   id: string;
@@ -368,6 +392,7 @@ export interface FemStudyCreateRequest {
   section_band?: SectionBandSchema | null;
   soft_springs?: boolean;
   h8_formulation?: H8Formulation;
+  load_combinations?: LoadCombinationSchema[];
 }
 
 export interface TopOptStudyCreateRequest {
