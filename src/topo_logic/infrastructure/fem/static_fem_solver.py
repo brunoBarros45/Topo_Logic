@@ -8,9 +8,16 @@ import numpy as np
 import scipy.sparse as sp
 from numpy.typing import NDArray
 
+from topo_logic import __version__
 from topo_logic.application.ports.execution import CancellationToken
-from topo_logic.domain.exceptions import JobCancelledError
-from topo_logic.domain.results import FemResultSummary, LoadCaseFemSummary
+from topo_logic.domain.exceptions import JobCancelledError, UnderconstrainedModelError
+from topo_logic.domain.geometry import ElementType
+from topo_logic.domain.results import (
+    FemResultSummary,
+    LoadCaseFemSummary,
+    PreFlightReport,
+    SolverTelemetry,
+)
 from topo_logic.domain.study import FemStudyConfig
 from topo_logic.domain.units import UnitSystem
 from topo_logic.infrastructure.fem.boundary_conditions import (
@@ -21,8 +28,12 @@ from topo_logic.infrastructure.fem.boundary_conditions import (
     resolve_regions,
     resolve_section_band_dirichlet,
 )
+from topo_logic.infrastructure.fem.diagnostics import (
+    detect_rigid_body_mechanisms,
+    run_preflight_diagnostics,
+)
 from topo_logic.infrastructure.fem.elasticity import assemble_global_stiffness
-from topo_logic.infrastructure.fem.linear_solvers import solve_reduced_systems
+from topo_logic.infrastructure.fem.linear_solvers import solve_reduced_systems_with_stats
 from topo_logic.infrastructure.fem.postprocess import (
     compute_equilibrium_check,
     pack_fem_fields_bundle,
@@ -34,6 +45,16 @@ from topo_logic.infrastructure.mesh.volume_mesh import deserialize_volume_mesh
 
 class StaticFemSolver:
     """Multi-loadcase 3D linear static elasticity solver implementing FemSolverPort."""
+
+    def run_preflight(
+        self,
+        *,
+        mesh_payload: bytes,
+        study: FemStudyConfig,
+    ) -> PreFlightReport:
+        """Run pre-flight reliability, quality, and rigid-body mechanism diagnostics."""
+        mesh = deserialize_volume_mesh(mesh_payload)
+        return run_preflight_diagnostics(mesh, study)
 
     def run_static_analysis(
         self,
@@ -67,6 +88,17 @@ class StaticFemSolver:
         fixed_mask[fixed_dofs] = True
         free_dofs = np.flatnonzero(~fixed_mask).astype(np.int32)
         apply_soft_springs = bool(study.soft_springs and len(fixed_dofs) < 6)
+        if not study.soft_springs:
+            n_comp, free_modes, _ = detect_rigid_body_mechanisms(mesh, fixed_dofs)
+            if n_comp > 1:
+                raise UnderconstrainedModelError(
+                    f"Model contains {n_comp} disconnected components (floating islands)."
+                )
+            if free_modes > 0:
+                raise UnderconstrainedModelError(
+                    f"Model is underconstrained: detected {free_modes} unrestrained rigid-body "
+                    "mode(s) (e.g. collinear supports or free mechanism)."
+                )
         q_basis = build_rigid_body_basis(mesh.nodes) if apply_soft_springs else None
 
         element_scale: NDArray[np.float64] | None = None
@@ -88,7 +120,10 @@ class StaticFemSolver:
         if on_progress is not None:
             on_progress(0.40, "Assembling global stiffness matrix K...")
         k_global = assemble_global_stiffness(
-            mesh, study.material, element_scale=element_scale
+            mesh,
+            study.material,
+            element_scale=element_scale,
+            h8_formulation=study.h8_formulation,
         )
         k_ff = k_global[free_dofs, :][:, free_dofs].tocsc()
         k_fc = k_global[free_dofs, :][:, fixed_dofs].tocsc()
@@ -126,7 +161,7 @@ class StaticFemSolver:
 
         if on_progress is not None:
             on_progress(0.60, "Solving linear system K·u = f...")
-        u_free_list = solve_reduced_systems(
+        u_free_list, solve_stats = solve_reduced_systems_with_stats(
             k_ff_solve, rhs_list, solver_kind=study.solver_kind
         )
 
@@ -182,9 +217,25 @@ class StaticFemSolver:
             }
 
         bundle_bytes = pack_fem_fields_bundle(fields_by_case)
+        h8_form_str = (
+            study.h8_formulation.value if mesh.element_type is ElementType.H8 else "n/a"
+        )
+        telemetry = SolverTelemetry(
+            solver_used=solve_stats.solver_used,
+            element_type=mesh.element_type.value,
+            h8_formulation=h8_form_str,
+            total_dofs=ndof,
+            free_dofs=len(free_dofs),
+            iterations=solve_stats.iterations,
+            relative_residual=solve_stats.relative_residual,
+            condition_estimate=solve_stats.condition_estimate,
+            solve_time_ms=solve_stats.solve_time_ms,
+            engine_version=__version__,
+        )
         summary = FemResultSummary(
             job_id=job_id,
             load_case_results=tuple(case_summaries),
             fields_artifact_key="",
+            telemetry=telemetry,
         )
         return summary, bundle_bytes

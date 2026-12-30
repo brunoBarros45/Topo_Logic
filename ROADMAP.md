@@ -85,7 +85,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 
 > **Scope Policy:** Clean ephemeral startup remains default (`--persist-data` opt-in, plus explicit `.topologic.zip` project save/load). **No AI assistants** are included anywhere in `Topo_Logic`. Multi-body nonlinear contact, incremental J2/hyperelastic FEM, transient/PSD dynamics, and thermo-mechanics are deferred to **Phase 6+**.
 
-### Phase 4.6.1 — Numerical Reliability, Pre-Flight Diagnostics & Anti-Locking Formulations
+### Phase 4.6.1 — Numerical Reliability, Pre-Flight Diagnostics & Anti-Locking Formulations ✅ Done
 - Algebraic rigid-body nullspace / mechanism detector per connected component (catching collinear supports and floating islands before assembly).
 - **Pre-Flight Diagnostic Panel**: dimensional audit, minimum Scaled Jacobian, aspect ratio, DOF/memory estimate, and blocking vs. advisory checks.
 - Selective-dilatation **`H8` B-bar** anti-locking formulation, quadratic hexahedral **`HEX20` (`C3D20`)** element with validated Gauss integration, and full solver telemetry (method, iterations, relative residual, condition estimate, reproducible metadata).

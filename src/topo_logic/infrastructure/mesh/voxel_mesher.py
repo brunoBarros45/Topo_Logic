@@ -22,7 +22,7 @@ from topo_logic.infrastructure.mesh.volume_mesh import VolumeMeshData, serialize
 class VoxelH8Mesher:
     """Generates structured 8-node hexahedral (H8) meshes without external GPL dependencies."""
 
-    _SUPPORTED: frozenset[ElementType] = frozenset({ElementType.H8})
+    _SUPPORTED: frozenset[ElementType] = frozenset({ElementType.H8, ElementType.HEX20})
     _MAX_GRID_VOXELS: int = 250_000
 
     def supported_elements(self) -> frozenset[ElementType]:
@@ -37,9 +37,9 @@ class VoxelH8Mesher:
         element_type: ElementType,
         target_element_size: float,
     ) -> tuple[VolumeMeshSummary, bytes]:
-        if element_type is not ElementType.H8:
+        if element_type not in self._SUPPORTED:
             raise DomainValidationError(
-                f"VoxelH8Mesher only supports H8 elements, got '{element_type.value}'."
+                f"VoxelH8Mesher only supports H8/HEX20 elements, got '{element_type.value}'."
             )
         if target_element_size <= 0.0:
             raise DomainValidationError("target_element_size must be strictly positive.")
@@ -87,22 +87,37 @@ class VoxelH8Mesher:
             )
 
         active_ijk = np.argwhere(occupied).astype(np.int32)
-        nodes, elements, surface_triangles, surface_quads, surface_tri_to_quad = (
-            self._build_hex_mesh(
-                occupied=occupied,
-                active_ijk=active_ijk,
-                min_corner=min_corner,
-                nx=nx,
-                ny=ny,
-                nz=nz,
-                hx=hx,
-                hy=hy,
-                hz=hz,
+        if element_type is ElementType.HEX20:
+            nodes, elements, surface_triangles, surface_quads, surface_tri_to_quad = (
+                self._build_hex20_mesh(
+                    occupied=occupied,
+                    active_ijk=active_ijk,
+                    min_corner=min_corner,
+                    nx=nx,
+                    ny=ny,
+                    nz=nz,
+                    hx=hx,
+                    hy=hy,
+                    hz=hz,
+                )
             )
-        )
+        else:
+            nodes, elements, surface_triangles, surface_quads, surface_tri_to_quad = (
+                self._build_hex_mesh(
+                    occupied=occupied,
+                    active_ijk=active_ijk,
+                    min_corner=min_corner,
+                    nx=nx,
+                    ny=ny,
+                    nz=nz,
+                    hx=hx,
+                    hy=hy,
+                    hz=hz,
+                )
+            )
 
         mesh_data = VolumeMeshData(
-            element_type=ElementType.H8,
+            element_type=element_type,
             nodes=nodes,
             elements=elements,
             surface_triangles=surface_triangles,
@@ -117,7 +132,7 @@ class VoxelH8Mesher:
         summary = VolumeMeshSummary(
             id=str(uuid.uuid4()),
             geometry_id=geometry_id,
-            element_type=ElementType.H8,
+            element_type=element_type,
             node_count=len(nodes),
             element_count=len(elements),
             total_volume=total_volume,
@@ -385,6 +400,141 @@ class VoxelH8Mesher:
             np.vstack(quad_chunks).astype(np.int32)
             if quad_chunks
             else np.empty((0, 4), dtype=np.int32)
+        )
+        surface_triangles = (
+            np.vstack(tri_chunks).astype(np.int32)
+            if tri_chunks
+            else np.empty((0, 3), dtype=np.int32)
+        )
+        surface_tri_to_quad = (np.arange(len(surface_triangles), dtype=np.int32) // 2).astype(
+            np.int32
+        )
+        return nodes, elements, surface_triangles, surface_quads, surface_tri_to_quad
+
+    @staticmethod
+    def _build_hex20_mesh(
+        *,
+        occupied: NDArray[np.bool_],
+        active_ijk: NDArray[np.int32],
+        min_corner: NDArray[np.float64],
+        nx: int,
+        ny: int,
+        nz: int,
+        hx: float,
+        hy: float,
+        hz: float,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.int32],
+        NDArray[np.int32],
+        NDArray[np.int32],
+        NDArray[np.int32],
+    ]:
+        ii = active_ijk[:, 0]
+        jj = active_ijk[:, 1]
+        kk = active_ijk[:, 2]
+
+        # Canonical VTK_QUADRATIC_HEXAHEDRON (25) / Abaqus C3D20 offsets on doubled lattice
+        offsets = np.array(
+            [
+                [0, 0, 0],
+                [2, 0, 0],
+                [2, 2, 0],
+                [0, 2, 0],
+                [0, 0, 2],
+                [2, 0, 2],
+                [2, 2, 2],
+                [0, 2, 2],
+                [1, 0, 0],
+                [2, 1, 0],
+                [1, 2, 0],
+                [0, 1, 0],
+                [1, 0, 2],
+                [2, 1, 2],
+                [1, 2, 2],
+                [0, 1, 2],
+                [0, 0, 1],
+                [2, 0, 1],
+                [2, 2, 1],
+                [0, 2, 1],
+            ],
+            dtype=np.int32,
+        )
+
+        elem_lat = 2 * active_ijk[:, None, :] + offsets[None, :, :]
+        stride_i = (2 * ny + 1) * (2 * nz + 1)
+        stride_j = 2 * nz + 1
+        raw_ids = (
+            elem_lat[:, :, 0] * stride_i
+            + elem_lat[:, :, 1] * stride_j
+            + elem_lat[:, :, 2]
+        )
+        unique_raw, inverse = np.unique(raw_ids.ravel(), return_inverse=True)
+        elements = inverse.reshape(-1, 20).astype(np.int32)
+
+        li = unique_raw // stride_i
+        rem = unique_raw % stride_i
+        lj = rem // stride_j
+        lk = rem % stride_j
+        nodes = np.column_stack(
+            [
+                min_corner[0] + li * (0.5 * hx),
+                min_corner[1] + lj * (0.5 * hy),
+                min_corner[2] + lk * (0.5 * hz),
+            ]
+        ).astype(np.float64)
+
+        quad_chunks: list[NDArray[np.int32]] = []
+        tri_chunks: list[NDArray[np.int32]] = []
+
+        def _append_q8_face(
+            mask: NDArray[np.bool_],
+            idx8: tuple[int, int, int, int, int, int, int, int],
+        ) -> None:
+            if not np.any(mask):
+                return
+            sub = elements[mask]
+            quads = sub[:, list(idx8)]
+            c0, c1, c2, c3 = idx8[0], idx8[1], idx8[2], idx8[3]
+            t1 = sub[:, [c0, c1, c2]]
+            t2 = sub[:, [c0, c2, c3]]
+            quad_chunks.append(quads)
+            tri_chunks.append(np.hstack([t1, t2]).reshape(-1, 3))
+
+        neg_z = np.ones(len(elements), dtype=bool)
+        has_nz = kk > 0
+        neg_z[has_nz] = ~occupied[ii[has_nz], jj[has_nz], kk[has_nz] - 1]
+        _append_q8_face(neg_z, (0, 3, 2, 1, 11, 10, 9, 8))
+
+        pos_z = np.ones(len(elements), dtype=bool)
+        has_pz = kk < (nz - 1)
+        pos_z[has_pz] = ~occupied[ii[has_pz], jj[has_pz], kk[has_pz] + 1]
+        _append_q8_face(pos_z, (4, 5, 6, 7, 12, 13, 14, 15))
+
+        neg_y = np.ones(len(elements), dtype=bool)
+        has_ny = jj > 0
+        neg_y[has_ny] = ~occupied[ii[has_ny], jj[has_ny] - 1, kk[has_ny]]
+        _append_q8_face(neg_y, (0, 1, 5, 4, 8, 17, 12, 16))
+
+        pos_y = np.ones(len(elements), dtype=bool)
+        has_py = jj < (ny - 1)
+        pos_y[has_py] = ~occupied[ii[has_py], jj[has_py] + 1, kk[has_py]]
+        _append_q8_face(pos_y, (3, 7, 6, 2, 19, 14, 18, 10))
+
+        neg_x = np.ones(len(elements), dtype=bool)
+        has_nx = ii > 0
+        neg_x[has_nx] = ~occupied[ii[has_nx] - 1, jj[has_nx], kk[has_nx]]
+        _append_q8_face(neg_x, (0, 4, 7, 3, 16, 15, 19, 11))
+
+        pos_x = np.ones(len(elements), dtype=bool)
+        has_px = ii < (nx - 1)
+        pos_x[has_px] = ~occupied[ii[has_px] + 1, jj[has_px], kk[has_px]]
+        _append_q8_face(pos_x, (1, 2, 6, 5, 9, 18, 13, 17))
+
+        surface_quads = (
+            np.vstack(quad_chunks).astype(np.int32)
+            if quad_chunks
+            else np.empty((0, 8), dtype=np.int32)
         )
         surface_triangles = (
             np.vstack(tri_chunks).astype(np.int32)

@@ -22,6 +22,7 @@ _VTK_TYPE_MAP: dict[str, str] = {
 
 _VTK_CELL_TYPE_MAP: dict[ElementType, int] = {
     ElementType.H8: 12,     # VTK_HEXAHEDRON
+    ElementType.HEX20: 25,  # VTK_QUADRATIC_HEXAHEDRON
     ElementType.C3D4: 10,   # VTK_TETRA
     ElementType.C3D10: 24,  # VTK_QUADRATIC_TETRA
 }

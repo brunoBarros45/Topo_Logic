@@ -6,6 +6,7 @@ import type {
   DesignZoneSchema,
   DesignZoneType,
   FilterKind,
+  H8Formulation,
   InfillPattern,
   LoadCaseSchema,
   LoadDefinitionSchema,
@@ -146,6 +147,7 @@ export interface StudyBuilderState {
   unitSystem: UnitSystem;
   studyMode: ActiveStudyMode;
   solverKind: SolverKind;
+  h8Formulation: H8Formulation;
   useCustomMaterial: boolean;
   materialPresetId: string;
   infillPercent: number;
@@ -190,6 +192,7 @@ export interface StudyBuilderState {
   setUnitSystem: (u: UnitSystem) => void;
   setStudyMode: (m: ActiveStudyMode) => void;
   setSolverKind: (s: SolverKind) => void;
+  setH8Formulation: (f: H8Formulation) => void;
   setUseCustomMaterial: (custom: boolean) => void;
   setMaterialPresetId: (id: string) => void;
   setInfillPercent: (pct: number) => void;
@@ -311,6 +314,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
   unitSystem: "mm_N_MPa",
   studyMode: "static_fem",
   solverKind: "auto",
+  h8Formulation: "b_bar",
   useCustomMaterial: false,
   materialPresetId: "aluminum_6061_t6",
   infillPercent: 100,
@@ -379,6 +383,7 @@ export const useStudyBuilderStore = create<StudyBuilderState>((set) => ({
     }),
   setStudyMode: (studyMode) => set({ studyMode }),
   setSolverKind: (solverKind) => set({ solverKind }),
+  setH8Formulation: (h8Formulation) => set({ h8Formulation }),
   setUseCustomMaterial: (useCustomMaterial) => set({ useCustomMaterial }),
   setMaterialPresetId: (materialPresetId) =>
     set((s) => {

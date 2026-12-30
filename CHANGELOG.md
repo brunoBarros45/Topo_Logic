@@ -4,6 +4,18 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3-alpha] - 2026-12-30 — Phase 4.6.1: Numerical Reliability, Pre-Flight Diagnostics, H8 B-bar & HEX20
+
+### Added
+- **SVD Rigid-Body Mechanism Detector & Pre-Flight Diagnostics (`diagnostics.py`, `POST /studies/fem/preflight`)**:
+  - Connected-component graph check + scaled SVD rank audit over the 6 rigid-body modes per component (catching collinear supports and floating islands before stiffness assembly).
+  - Pre-Flight report checking mesh Scaled Jacobian, aspect ratio, unit scale, near-incompressible locking (`ν > 0.45`), non-zero loads, rigid-body stability, DOF count, estimated RAM, and recommended solver (`direct_splu` vs `pcg_pyamg`), surfaced in the Wizard (`preflight-btn` / `preflight-panel`).
+- **Anti-Locking `H8` B-Bar & Quadratic `HEX20` (`C3D20`) Formulations (`elasticity.py`, `voxel_mesher.py`, `postprocess.py`, `boundary_conditions.py`, `vtk_xml.py`)**:
+  - Selective-dilatation **`H8` B-bar** formulation enabled by default (`H8Formulation.B_BAR` / `STANDARD`), eliminating volumetric locking in bending and near-incompressible parts.
+  - Pure-NumPy 20-node Serendipity **`HEX20`** mesher (canonical VTK cell type `25` / Abaqus `C3D20`), $3\times 3\times 3$ Gauss stiffness integration, consistent `Q8` face tractions (`-1/12` corners / `+1/3` midsides), and $2\times 2\times 2$ Gauss nodal stress recovery.
+- **Solver Telemetry & Reproducibility (`linear_solvers.py`, `static_fem_solver.py`, UI)**:
+  - Persists and renders `SolverTelemetry` (`solver_used`, `element_type`, `h8_formulation`, `free_dofs`, `iterations`, `relative_residual`, `condition_estimate`, `solve_time_ms`, and `engine_version`) in `GET /jobs/{id}/fem-summary`, Wizard collapsible panel, and Advanced Mode FEM Summary.
+
 ## [0.6.2-alpha] - 2026-11-30 — Structural Reactions & Equilibrium Validation Added to Phase 4.6 Plan
 
 ### Added

@@ -26,6 +26,8 @@ from topo_logic.domain.results import (
     FemResultSummary,
     FieldStats,
     LoadCaseFemSummary,
+    PreFlightReport,
+    SolverTelemetry,
 )
 from topo_logic.domain.study import FemStudyConfig, StudyType
 
@@ -51,6 +53,39 @@ class RunStaticFemUseCase:
         self._job_service = job_service
         self._job_queue = job_queue
         self._fem_solver = fem_solver
+
+    def run_preflight(
+        self,
+        *,
+        project_id: str,
+        mesh_id: str,
+        study: FemStudyConfig,
+    ) -> PreFlightReport:
+        """Run synchronous pre-flight diagnostics without enqueueing a solver job."""
+        if self._project_repo.get(project_id) is None:
+            raise ResourceNotFoundError(
+                f"Project '{project_id}' was not found.",
+                details={"project_id": project_id},
+            )
+        geometry = self._geometry_repo.get(study.geometry_id)
+        if geometry is None or geometry.project_id != project_id:
+            raise ResourceNotFoundError(
+                f"Geometry '{study.geometry_id}' was not found in project '{project_id}'.",
+                details={"project_id": project_id, "geometry_id": study.geometry_id},
+            )
+        mesh = self._mesh_repo.get(mesh_id)
+        if mesh is None or mesh.project_id != project_id:
+            raise ResourceNotFoundError(
+                f"Volume mesh '{mesh_id}' was not found in project '{project_id}'.",
+                details={"project_id": project_id, "mesh_id": mesh_id},
+            )
+        if mesh.geometry_id != study.geometry_id:
+            raise DomainValidationError(
+                f"Volume mesh '{mesh_id}' belongs to geometry '{mesh.geometry_id}', "
+                f"not '{study.geometry_id}'."
+            )
+        mesh_bytes = self._storage.read_bytes(mesh.artifact_key)
+        return self._fem_solver.run_preflight(mesh_payload=mesh_bytes, study=study)
 
     def submit(
         self,
@@ -210,6 +245,7 @@ class RunStaticFemUseCase:
                 load_case_results=raw_summary.load_case_results,
                 fields_artifact_key=stored_fields_key,
                 mesh_id=mesh_id,
+                telemetry=raw_summary.telemetry,
             )
             summary_key = f"projects/{project_id}/jobs/{job_id}/fem_summary.json"
             stored_summary_key = self._storage.save_bytes(
@@ -246,10 +282,26 @@ class RunStaticFemUseCase:
 
 
 def _serialize_fem_summary(summary: FemResultSummary) -> bytes:
+    telemetry_payload: dict[str, Any] | None = None
+    if summary.telemetry is not None:
+        t = summary.telemetry
+        telemetry_payload = {
+            "solver_used": t.solver_used,
+            "element_type": t.element_type,
+            "h8_formulation": t.h8_formulation,
+            "total_dofs": t.total_dofs,
+            "free_dofs": t.free_dofs,
+            "iterations": t.iterations,
+            "relative_residual": t.relative_residual,
+            "condition_estimate": t.condition_estimate,
+            "solve_time_ms": t.solve_time_ms,
+            "engine_version": t.engine_version,
+        }
     payload: dict[str, Any] = {
         "job_id": summary.job_id,
         "fields_artifact_key": summary.fields_artifact_key,
         "mesh_id": summary.mesh_id,
+        "telemetry": telemetry_payload,
         "load_case_results": [
             {
                 "load_case_id": lc.load_case_id,
@@ -315,9 +367,25 @@ def _deserialize_fem_summary(raw: bytes) -> FemResultSummary:
             )
         )
     mesh_id_raw = data.get("mesh_id")
+    tel_raw = data.get("telemetry")
+    telemetry: SolverTelemetry | None = None
+    if isinstance(tel_raw, dict):
+        telemetry = SolverTelemetry(
+            solver_used=str(tel_raw["solver_used"]),
+            element_type=str(tel_raw["element_type"]),
+            h8_formulation=str(tel_raw["h8_formulation"]),
+            total_dofs=int(tel_raw["total_dofs"]),
+            free_dofs=int(tel_raw["free_dofs"]),
+            iterations=int(tel_raw["iterations"]),
+            relative_residual=float(tel_raw["relative_residual"]),
+            condition_estimate=float(tel_raw["condition_estimate"]),
+            solve_time_ms=float(tel_raw["solve_time_ms"]),
+            engine_version=str(tel_raw["engine_version"]),
+        )
     return FemResultSummary(
         job_id=str(data["job_id"]),
         load_case_results=tuple(load_cases),
         fields_artifact_key=str(data["fields_artifact_key"]),
         mesh_id=str(mesh_id_raw) if mesh_id_raw is not None else None,
+        telemetry=telemetry,
     )

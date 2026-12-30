@@ -37,6 +37,7 @@ from topo_logic.interfaces.api.schemas import (
     FemStudyCreateRequest,
     GeometryAssetResponse,
     JobResponse,
+    PreFlightReportResponse,
     TopOptHistoryResponse,
     TopOptIterationPointResponse,
     TopOptResultSummaryResponse,
@@ -44,6 +45,25 @@ from topo_logic.interfaces.api.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["studies"])
+
+
+@router.post(
+    "/projects/{project_id}/studies/fem/preflight",
+    response_model=PreFlightReportResponse,
+)
+def run_fem_preflight(
+    project_id: str,
+    body: FemStudyCreateRequest,
+    run_fem_uc: RunStaticFemUseCase = Depends(get_run_static_fem_use_case),  # noqa: B008
+) -> PreFlightReportResponse:
+    """Run synchronous pre-flight diagnostics before submitting a static FEM solve."""
+    study = body.to_domain()
+    report = run_fem_uc.run_preflight(
+        project_id=project_id,
+        mesh_id=body.mesh_id,
+        study=study,
+    )
+    return PreFlightReportResponse.from_domain(report)
 
 
 @router.post(

@@ -1,4 +1,5 @@
 import type {
+  ElementType,
   ErrorEnvelope,
   FemResultSummaryResponse,
   FemStudyCreateRequest,
@@ -7,6 +8,7 @@ import type {
   JobResponse,
   MaterialPreset,
   MeshQuality,
+  PreFlightReportResponse,
   ProjectResponse,
   TopOptHistoryResponse,
   TopOptResultSummaryResponse,
@@ -107,7 +109,7 @@ export const apiClient = {
   generateMesh: (params: {
     projectId: string;
     geometryId: string;
-    elementType: "H8" | "C3D4" | "C3D10";
+    elementType: ElementType;
     targetElementSize?: number | null;
     quality?: MeshQuality | null;
   }) => {
@@ -138,6 +140,16 @@ export const apiClient = {
 
   cancelJob: (jobId: string) =>
     fetchJson<JobResponse>(`/api/v1/jobs/${jobId}/cancel`, { method: "POST" }),
+
+  runFemPreflight: (projectId: string, body: FemStudyCreateRequest) =>
+    fetchJson<PreFlightReportResponse>(
+      `/api/v1/projects/${projectId}/studies/fem/preflight`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
 
   submitFemStudy: (projectId: string, body: FemStudyCreateRequest) =>
     fetchJson<JobResponse>(`/api/v1/projects/${projectId}/studies/fem`, {
