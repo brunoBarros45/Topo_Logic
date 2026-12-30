@@ -4,6 +4,13 @@ All notable changes to **`Topo_Logic`** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.8-alpha] - 2026-12-30 — Phase 4.6.6: Modal Analysis (Vibrations) & Linear Euler Buckling
+
+### Added
+- **3D Modal Analysis (`modal_buckling.py`, `ModalBucklingCard.tsx`)**: Lumped & consistent mass matrix assembly (`H8`, `HEX20`, `C3D4`, `C3D10`), generalized Lanczos/dense eigenvalue solver returning natural frequencies (Hz), effective mass participation fractions (`X/Y/Z`), and unit-peak mode-shape `.npz` artifacts.
+- **Linear Euler Buckling (`modal_buckling.py`)**: Vectorized geometric stiffness matrix $\mathbf{K}_\sigma$ from static preload Cauchy stresses yielding critical load factors $\lambda_{\text{cr}}$ and instability mode shapes.
+- **API & 3D Harmonic Animation (`routers/studies.py`, `VtkResultsViewport.tsx`)**: Added `/studies/modal`, `/studies/buckling`, `/mode-shapes/{key}/mode/{i}`, and live sinusoidal mode-shape animation in VTK.js.
+
 ## [0.6.7-alpha] - 2026-12-30 — Phase 4.6.5: Scientific Post-Processing, Structural Reactions, Synced Compare & `.topologic.zip`
 
 ### Added

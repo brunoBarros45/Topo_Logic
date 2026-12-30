@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import io
+import uuid
 from typing import Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, Response, status
 
 from topo_logic.application.use_cases import (
+    GenerateMeshUseCase,
     IngestGeometryUseCase,
     JobService,
     ProjectService,
@@ -26,7 +28,12 @@ from topo_logic.infrastructure.exporters import (
     extract_load_case_fields,
     render_fem_html_report,
 )
-from topo_logic.infrastructure.fem import extract_binary_field
+from topo_logic.infrastructure.fem import (
+    extract_binary_field,
+    extract_mode_shape_binary,
+    solve_linear_buckling,
+    solve_modal_analysis,
+)
 from topo_logic.infrastructure.fem.postprocess import (
     compute_field_histogram,
     sample_field_along_path,
@@ -35,6 +42,9 @@ from topo_logic.infrastructure.fem.reactions import format_reactions_csv
 from topo_logic.infrastructure.mesh import deserialize_volume_mesh
 from topo_logic.infrastructure.topopt import extract_binary_densities
 from topo_logic.interfaces.api.dependencies import (
+    AppContainer,
+    get_container,
+    get_generate_mesh_use_case,
     get_ingest_geometry_use_case,
     get_job_service,
     get_project_service,
@@ -43,6 +53,8 @@ from topo_logic.interfaces.api.dependencies import (
     get_run_topopt_use_case,
 )
 from topo_logic.interfaces.api.schemas import (
+    BucklingResultSummaryResponse,
+    BucklingStudyRequest,
     FemResultSummaryResponse,
     FemStudyCreateRequest,
     FieldHistogramResponse,
@@ -50,6 +62,8 @@ from topo_logic.interfaces.api.schemas import (
     JobResponse,
     MeshConvergenceReportResponse,
     MeshConvergenceRequest,
+    ModalResultSummaryResponse,
+    ModalStudyRequest,
     PathPlotPointResponse,
     PathPlotRequest,
     PathPlotResponse,
@@ -520,3 +534,82 @@ def promote_topopt_to_geometry(
         auto_repair=True,
     )
     return GeometryAssetResponse.from_domain(asset)
+
+
+@router.post(
+    "/projects/{project_id}/studies/modal",
+    response_model=ModalResultSummaryResponse,
+)
+def run_modal_study(
+    project_id: str,
+    body: ModalStudyRequest,
+    mesh_uc: GenerateMeshUseCase = Depends(get_generate_mesh_use_case),  # noqa: B008
+    container: AppContainer = Depends(get_container),  # noqa: B008
+) -> ModalResultSummaryResponse:
+    """Run synchronous 3D natural frequency (modal) analysis and store mode shapes."""
+    mesh_summary, mesh_bytes = mesh_uc.read_mesh_bytes(body.mesh_id)
+    if mesh_summary.project_id != project_id:
+        raise ResourceNotFoundError(
+            f"Mesh '{body.mesh_id}' does not belong to project '{project_id}'."
+        )
+    mesh = deserialize_volume_mesh(mesh_bytes)
+    artifact_key = f"modal/{uuid.uuid4().hex}.npz"
+    summary, npz_bytes = solve_modal_analysis(
+        mesh=mesh,
+        mesh_id=body.mesh_id,
+        config=body.to_domain(),
+        mode_fields_key=artifact_key,
+    )
+    container.storage.save_bytes(artifact_key, npz_bytes)
+    return ModalResultSummaryResponse.from_domain(summary)
+
+
+@router.post(
+    "/projects/{project_id}/studies/buckling",
+    response_model=BucklingResultSummaryResponse,
+)
+def run_buckling_study(
+    project_id: str,
+    body: BucklingStudyRequest,
+    mesh_uc: GenerateMeshUseCase = Depends(get_generate_mesh_use_case),  # noqa: B008
+    container: AppContainer = Depends(get_container),  # noqa: B008
+) -> BucklingResultSummaryResponse:
+    """Run synchronous 3D linear Euler buckling analysis and store instability modes."""
+    mesh_summary, mesh_bytes = mesh_uc.read_mesh_bytes(body.mesh_id)
+    if mesh_summary.project_id != project_id:
+        raise ResourceNotFoundError(
+            f"Mesh '{body.mesh_id}' does not belong to project '{project_id}'."
+        )
+    mesh = deserialize_volume_mesh(mesh_bytes)
+    artifact_key = f"buckling/{uuid.uuid4().hex}.npz"
+    summary, npz_bytes = solve_linear_buckling(
+        mesh=mesh,
+        mesh_id=body.mesh_id,
+        config=body.to_domain(),
+        mode_fields_key=artifact_key,
+    )
+    container.storage.save_bytes(artifact_key, npz_bytes)
+    return BucklingResultSummaryResponse.from_domain(summary)
+
+
+@router.get("/mode-shapes/{artifact_key:path}/mode/{mode_index}")
+def download_mode_shape_field(
+    artifact_key: str,
+    mode_index: int,
+    container: AppContainer = Depends(get_container),  # noqa: B008
+) -> Response:
+    """Download packed little-endian Float32 displacement vector (N_nodes, 3) for a mode."""
+    if not (artifact_key.startswith("modal/") or artifact_key.startswith("buckling/")):
+        raise ResourceNotFoundError("Invalid mode shape artifact key.")
+    try:
+        npz_bytes = container.storage.read_bytes(artifact_key)
+        raw_bytes, headers = extract_mode_shape_binary(npz_bytes, mode_index)
+    except (FileNotFoundError, KeyError, ResourceNotFoundError) as exc:
+        raise ResourceNotFoundError(
+            f"Mode shape {mode_index} for '{artifact_key}' was not found."
+        ) from exc
+    return Response(
+        content=raw_bytes,
+        media_type="application/octet-stream",
+        headers=headers,
+    )

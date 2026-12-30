@@ -26,6 +26,7 @@ import {
   useTopOptSummaryQuery,
 } from "@/api/queries";
 import { MeshConvergencePanel } from "@/features/analytics/MeshConvergencePanel";
+import { ModalBucklingCard } from "@/features/results/ModalBucklingCard";
 import { ReactionsTableCard } from "@/features/results/ReactionsTableCard";
 import { ScientificPostCard } from "@/features/results/ScientificPostCard";
 import type { ElementType } from "@/api/types";
@@ -917,6 +918,12 @@ export function Step4CalculateResults() {
               }
             />
           )}
+
+          <ModalBucklingCard
+            buildRequest={() =>
+              activeMesh ? buildPayloadBase(activeMesh.id, activeMesh.element_type) : null
+            }
+          />
 
           <Button
             variant="ghost"

@@ -330,3 +330,52 @@ class TopOptResultSummary:
     weight_savings: WeightSavingsMetrics | None = None
     mesh_id: str | None = None
     history_artifact_key: str | None = None
+
+
+@dataclass(frozen=True)
+class ModeShapeSummary:
+    """Summary of a single natural vibration mode from 3D modal analysis."""
+
+    mode_index: int
+    frequency_hz: float
+    angular_frequency_rad_s: float
+    participation_x: float
+    participation_y: float
+    participation_z: float
+    max_displacement: float
+
+
+@dataclass(frozen=True)
+class ModalResultSummary:
+    """Output summary of a 3D modal eigenvalue analysis."""
+
+    mesh_id: str
+    num_modes: int
+    mass_formulation: str
+    total_mass: float
+    modes: tuple[ModeShapeSummary, ...]
+    mode_fields_key: str
+    solve_time_ms: float
+
+
+@dataclass(frozen=True)
+class BucklingModeSummary:
+    """Summary of a single linear buckling instability mode."""
+
+    mode_index: int
+    load_factor: float
+    is_positive_load: bool
+    max_displacement: float
+
+
+@dataclass(frozen=True)
+class BucklingResultSummary:
+    """Output summary of a 3D linear Euler buckling analysis."""
+
+    mesh_id: str
+    load_case_id: str
+    num_modes: int
+    critical_load_factor: float | None
+    modes: tuple[BucklingModeSummary, ...]
+    mode_fields_key: str
+    solve_time_ms: float

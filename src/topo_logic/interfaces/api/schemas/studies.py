@@ -39,6 +39,8 @@ from topo_logic.domain.materials import (
     MaterialProvenance,
 )
 from topo_logic.domain.results import (
+    BucklingModeSummary,
+    BucklingResultSummary,
     ConvergenceLevelResult,
     DiagnosticSeverity,
     EquilibriumCheck,
@@ -48,6 +50,8 @@ from topo_logic.domain.results import (
     LoadCaseFemSummary,
     LoadCaseReactionsReport,
     MeshConvergenceReport,
+    ModalResultSummary,
+    ModeShapeSummary,
     PreFlightCheckItem,
     PreFlightReport,
     ReactionSetSummary,
@@ -60,9 +64,11 @@ from topo_logic.domain.results import (
 )
 from topo_logic.domain.study import (
     BandAxis,
+    BucklingStudyConfig,
     FemStudyConfig,
     FilterKind,
     H8Formulation,
+    ModalStudyConfig,
     OptimizerKind,
     RegionMaterialAssignment,
     SectionBandConfig,
@@ -1001,4 +1007,162 @@ class MeshConvergenceReportResponse(BaseModel):
             stress_converged=report.stress_converged,
             singularity_suspected=report.singularity_suspected,
             summary_message=report.summary_message,
+        )
+
+
+class ModalStudyRequest(BaseModel):
+    """Request payload for synchronous 3D natural frequency (modal) analysis."""
+
+    geometry_id: str = Field(min_length=1)
+    mesh_id: str = Field(min_length=1)
+    unit_system: UnitSystem = UnitSystem.MM_N_MPA
+    material: MaterialInputSchema
+    regions: list[BoundaryRegionSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
+    load_cases: list[LoadCaseSchema] = Field(min_length=1)
+    element_type: ElementType = ElementType.H8
+    solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
+    soft_springs: bool = False
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
+    num_modes: int = Field(default=6, ge=1, le=20)
+    mass_formulation: Literal["lumped", "consistent"] = "lumped"
+
+    def to_domain(self) -> ModalStudyConfig:
+        fem_config = FemStudyConfig(
+            geometry_id=self.geometry_id,
+            material=self.material.to_domain(self.unit_system),
+            regions=tuple(r.to_domain() for r in self.regions),
+            supports=tuple(s.to_domain() for s in self.supports),
+            load_cases=tuple(lc.to_domain() for lc in self.load_cases),
+            element_type=self.element_type,
+            solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
+            soft_springs=self.soft_springs,
+            h8_formulation=self.h8_formulation,
+        )
+        return ModalStudyConfig(
+            fem_config=fem_config,
+            num_modes=self.num_modes,
+            mass_formulation=self.mass_formulation,
+        )
+
+
+class ModeShapeSummaryResponse(BaseModel):
+    mode_index: int
+    frequency_hz: float
+    angular_frequency_rad_s: float
+    participation_x: float
+    participation_y: float
+    participation_z: float
+    max_displacement: float
+
+    @classmethod
+    def from_domain(cls, m: ModeShapeSummary) -> ModeShapeSummaryResponse:
+        return cls(
+            mode_index=m.mode_index,
+            frequency_hz=m.frequency_hz,
+            angular_frequency_rad_s=m.angular_frequency_rad_s,
+            participation_x=m.participation_x,
+            participation_y=m.participation_y,
+            participation_z=m.participation_z,
+            max_displacement=m.max_displacement,
+        )
+
+
+class ModalResultSummaryResponse(BaseModel):
+    mesh_id: str
+    num_modes: int
+    mass_formulation: str
+    total_mass: float
+    modes: list[ModeShapeSummaryResponse]
+    mode_fields_key: str
+    solve_time_ms: float
+
+    @classmethod
+    def from_domain(cls, r: ModalResultSummary) -> ModalResultSummaryResponse:
+        return cls(
+            mesh_id=r.mesh_id,
+            num_modes=r.num_modes,
+            mass_formulation=r.mass_formulation,
+            total_mass=r.total_mass,
+            modes=[ModeShapeSummaryResponse.from_domain(m) for m in r.modes],
+            mode_fields_key=r.mode_fields_key,
+            solve_time_ms=r.solve_time_ms,
+        )
+
+
+class BucklingStudyRequest(BaseModel):
+    """Request payload for synchronous 3D linear Euler buckling analysis."""
+
+    geometry_id: str = Field(min_length=1)
+    mesh_id: str = Field(min_length=1)
+    unit_system: UnitSystem = UnitSystem.MM_N_MPA
+    material: MaterialInputSchema
+    regions: list[BoundaryRegionSchema] = Field(min_length=1)
+    supports: list[SupportBCSchema] = Field(default_factory=list)
+    load_cases: list[LoadCaseSchema] = Field(min_length=1)
+    element_type: ElementType = ElementType.H8
+    solver_kind: SolverKind = SolverKind.AUTO
+    section_band: SectionBandSchema | None = None
+    soft_springs: bool = False
+    h8_formulation: H8Formulation = H8Formulation.B_BAR
+    num_modes: int = Field(default=4, ge=1, le=12)
+    load_case_id: str | None = None
+
+    def to_domain(self) -> BucklingStudyConfig:
+        fem_config = FemStudyConfig(
+            geometry_id=self.geometry_id,
+            material=self.material.to_domain(self.unit_system),
+            regions=tuple(r.to_domain() for r in self.regions),
+            supports=tuple(s.to_domain() for s in self.supports),
+            load_cases=tuple(lc.to_domain() for lc in self.load_cases),
+            element_type=self.element_type,
+            solver_kind=self.solver_kind,
+            section_band=self.section_band.to_domain() if self.section_band is not None else None,
+            soft_springs=self.soft_springs,
+            h8_formulation=self.h8_formulation,
+        )
+        return BucklingStudyConfig(
+            fem_config=fem_config,
+            num_modes=self.num_modes,
+            load_case_id=self.load_case_id,
+        )
+
+
+class BucklingModeSummaryResponse(BaseModel):
+    mode_index: int
+    load_factor: float
+    is_positive_load: bool
+    max_displacement: float
+
+    @classmethod
+    def from_domain(cls, m: BucklingModeSummary) -> BucklingModeSummaryResponse:
+        return cls(
+            mode_index=m.mode_index,
+            load_factor=m.load_factor,
+            is_positive_load=m.is_positive_load,
+            max_displacement=m.max_displacement,
+        )
+
+
+class BucklingResultSummaryResponse(BaseModel):
+    mesh_id: str
+    load_case_id: str
+    num_modes: int
+    critical_load_factor: float | None
+    modes: list[BucklingModeSummaryResponse]
+    mode_fields_key: str
+    solve_time_ms: float
+
+    @classmethod
+    def from_domain(cls, r: BucklingResultSummary) -> BucklingResultSummaryResponse:
+        return cls(
+            mesh_id=r.mesh_id,
+            load_case_id=r.load_case_id,
+            num_modes=r.num_modes,
+            critical_load_factor=r.critical_load_factor,
+            modes=[BucklingModeSummaryResponse.from_domain(m) for m in r.modes],
+            mode_fields_key=r.mode_fields_key,
+            solve_time_ms=r.solve_time_ms,
         )

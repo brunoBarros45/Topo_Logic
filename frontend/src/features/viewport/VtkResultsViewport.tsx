@@ -10,6 +10,7 @@ import vtkPointPicker from "@kitware/vtk.js/Rendering/Core/PointPicker";
 import vtkGenericRenderWindow from "@kitware/vtk.js/Rendering/Misc/GenericRenderWindow";
 import { useEffect, useRef, useState } from "react";
 
+import { apiClient } from "@/api/apiClient";
 import { useSceneResourceRevision } from "@/api/queries";
 import type { AxisConvention } from "@/api/types";
 import {
@@ -110,6 +111,7 @@ export function VtkResultsViewport({
 
   const cameraSyncEnabled = useWorkspaceStore((s) => s.cameraSyncEnabled);
   const {
+    activeModeOverlay,
     scalarField,
     colormap,
     autoRange,
@@ -454,7 +456,7 @@ export function VtkResultsViewport({
 
   useEffect(() => {
     const rt = runtimeRef.current;
-    if (!rt || !resource || resource.kind !== "vtk-fem") return;
+    if (!rt || !resource || resource.kind !== "vtk-fem" || activeModeOverlay) return;
     const { basePoints, displacement, fieldRanges } = resource;
     const buf = rt.warpedPointsBuf;
     if (!buf || !displacement) return;
@@ -510,6 +512,7 @@ export function VtkResultsViewport({
   }, [
     resource,
     revision,
+    activeModeOverlay,
     deformEnabled,
     deformMode,
     visualAmplitudePct,
@@ -519,6 +522,53 @@ export function VtkResultsViewport({
     activeTorsionAxis,
     setLastAppliedScaleFactor,
   ]);
+
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !resource || resource.kind !== "vtk-fem" || !activeModeOverlay) return;
+    const buf = rt.warpedPointsBuf;
+    if (!buf) return;
+    const basePoints = resource.basePoints;
+    let cancelled = false;
+    let rafId = 0;
+
+    void apiClient
+      .fetchModeShapeField(activeModeOverlay.artifactKey, activeModeOverlay.modeIndex)
+      .then((ab) => {
+        if (cancelled) return;
+        const modeVec = new Float32Array(ab);
+        if (modeVec.length !== basePoints.length) return;
+        const diag = Math.hypot(
+          rt.bounds[1] - rt.bounds[0],
+          rt.bounds[3] - rt.bounds[2],
+          rt.bounds[5] - rt.bounds[4],
+        );
+        const amp = Math.max(diag * 0.08, 1e-4);
+        const t0 = performance.now();
+        const animate = (now: number) => {
+          if (cancelled || !runtimeRef.current) return;
+          const phase = Math.sin((now - t0) * 0.005) * amp;
+          for (let i = 0; i < basePoints.length; i += 1) {
+            buf[i] = basePoints[i] + phase * modeVec[i];
+          }
+          rt.warpedPoints.setData(buf, 3);
+          rt.warpedPoints.modified();
+          rt.warpedPoly.modified();
+          rt.grw.getRenderer().resetCameraClippingRange();
+          rt.grw.getRenderWindow().render();
+          rafId = requestAnimationFrame(animate);
+        };
+        rafId = requestAnimationFrame(animate);
+      })
+      .catch(() => {
+        /* ignore transient fetch cancellation */
+      });
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [activeModeOverlay, resource, revision]);
 
   useEffect(() => {
     const rt = runtimeRef.current;

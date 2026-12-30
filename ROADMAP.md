@@ -118,7 +118,7 @@ This roadmap tracks the evolution of **`Topo_Logic`** from architectural foundat
 - **Acceptance Criterion & Benchmarks (Reactions)**: recovered reactions must satisfy global force & moment equilibrium within documented tolerances, match analytical solutions (*Cantilever Beam*, *Simply Supported Beam*, *Axially Loaded Bar*, *Symmetric Plate*, *Multiple Loadcases*), and remain consistent under mesh refinement.
 - **Design Comparator & Packaging**: synchronized 2+ design split compare with **unified locked color scale**, explicit **`.topologic.zip`** save/load project bundle, and **Reproducible Technical Report (printable HTML/PDF + CSV)**.
 
-### Phase 4.6.6 — Modal Analysis (Vibrations) & Linear Buckling Stability
+### Phase 4.6.6 — Modal Analysis (Vibrations) & Linear Buckling Stability ✅ Done
 - **3D Modal Analysis ($\mathbf{K}\boldsymbol{\phi} = \omega^2\mathbf{M}\boldsymbol{\phi}$)**: consistent/lumped mass matrix assembly and Lanczos `eigsh` solver returning the first $N$ natural frequencies (Hz), participation factors, and 3D harmonic mode-shape animation.
 - **Linear Euler Buckling ($(\mathbf{K} + \lambda\mathbf{K}_\sigma)\boldsymbol{\phi} = \mathbf{0}$)**: geometric stiffness matrix $\mathbf{K}_\sigma$ from static preload yielding critical load factors $\lambda_{\text{cr}}$ and 3D instability modes clearly separated from linear static results.
 

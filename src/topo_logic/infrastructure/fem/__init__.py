@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+from topo_logic.infrastructure.fem.modal_buckling import (
+    assemble_geometric_stiffness,
+    assemble_mass_matrix,
+    extract_mode_shape_binary,
+    solve_linear_buckling,
+    solve_modal_analysis,
+)
 from topo_logic.infrastructure.fem.postprocess import extract_binary_field
 from topo_logic.infrastructure.fem.static_fem_solver import StaticFemSolver
 
 __all__ = [
     "StaticFemSolver",
+    "assemble_geometric_stiffness",
+    "assemble_mass_matrix",
     "extract_binary_field",
+    "extract_mode_shape_binary",
+    "solve_linear_buckling",
+    "solve_modal_analysis",
 ]

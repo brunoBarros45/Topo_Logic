@@ -49,8 +49,16 @@ export interface DeformedExtentSummary {
   unit: string;
 }
 
+export interface ActiveModeOverlay {
+  artifactKey: string;
+  modeIndex: number;
+  label: string;
+  isBuckling: boolean;
+}
+
 export interface PostProcessState {
   activeLoadCaseId: string | null;
+  activeModeOverlay: ActiveModeOverlay | null;
   scalarField: ScalarFieldName;
   colormap: ColormapName;
   autoRange: boolean;
@@ -81,6 +89,7 @@ export interface PostProcessState {
   drawerOpen: boolean;
 
   setActiveLoadCaseId: (id: string | null) => void;
+  setActiveModeOverlay: (overlay: ActiveModeOverlay | null) => void;
   setScalarField: (field: ScalarFieldName) => void;
   setColormap: (cmap: ColormapName) => void;
   setAutoRange: (auto: boolean) => void;
@@ -111,6 +120,7 @@ export interface PostProcessState {
 
 export const usePostProcessStore = create<PostProcessState>((set) => ({
   activeLoadCaseId: null,
+  activeModeOverlay: null,
   scalarField: "von_mises",
   colormap: "turbo",
   autoRange: true,
@@ -141,6 +151,7 @@ export const usePostProcessStore = create<PostProcessState>((set) => ({
   drawerOpen: false,
 
   setActiveLoadCaseId: (activeLoadCaseId) => set({ activeLoadCaseId }),
+  setActiveModeOverlay: (activeModeOverlay) => set({ activeModeOverlay }),
   setScalarField: (scalarField) => set({ scalarField, probeReading: null }),
   setColormap: (colormap) => set({ colormap }),
   setAutoRange: (autoRange) => set({ autoRange }),

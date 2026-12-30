@@ -12,7 +12,7 @@
 
 > *"Siempre quise tener una herramienta fácil de usar para poder hacer análisis FEM y optimizaciones topológicas de forma fácil y gratis. Hoy la hice realidad. Se acepta feedback o colaboraciones para poder mejorar aún más esta herramienta todo lo que sea posible."*
 
-> **Current Status:** **Active Alpha (`v0.6.7-alpha`)** — **Phase 4.6.5 Complete** (Scientific fields `σ₁, σ₂, σ₃`, Tresca, `ε_eq`, unaveraged peak Von Mises, **Reaction Force & Moment Recovery `Rx..Mz`**, Static Equilibrium Validation `Passed/Warning/Failed`, **3D Reaction Glyphs**, CSV/HTML report, **Path Plot `A → B`**, histograms, synchronized Split Compare with locked scale, and **`.topologic.zip`** save/load — plus **5 automated reaction benchmarks**), **Phases 4.6.1–4.6.4 Complete**. **Phase 4.6.6** (Modal Analysis & Linear Buckling) is next.
+> **Current Status:** **Active Alpha (`v0.6.8-alpha`)** — **Phase 4.6.6 Complete** (3D Modal Analysis $\mathbf{K}\boldsymbol{\phi}=\omega^2\mathbf{M}\boldsymbol{\phi}$ with natural frequencies & participation factors, Linear Euler Buckling $(\mathbf{K}+\lambda\mathbf{K}_\sigma)\boldsymbol{\phi}=\mathbf{0}$, and 3D harmonic mode-shape animation), **Phases 4.6.1–4.6.5 Complete**. **Phase 4.6.7** (High-Cycle Fatigue S-N Analysis) is next.
 
 ---
 

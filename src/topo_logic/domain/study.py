@@ -24,6 +24,8 @@ class StudyType(StrEnum):
 
     STATIC_FEM = "static_fem"
     TOPOLOGY_OPTIMIZATION = "topology_optimization"
+    MODAL = "modal"
+    BUCKLING = "buckling"
 
 
 class BandAxis(StrEnum):
@@ -255,4 +257,47 @@ class TopOptStudyConfig:
             if zone.region_id not in known_regions:
                 raise DomainValidationError(
                     f"DesignZone references unknown region_id '{zone.region_id}'."
+                )
+
+
+@dataclass(frozen=True)
+class ModalStudyConfig:
+    """Configuration for 3D natural frequency (modal) eigenvalue analysis."""
+
+    fem_config: FemStudyConfig
+    num_modes: int = 6
+    mass_formulation: str = "lumped"
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.num_modes <= 20):
+            raise DomainValidationError(
+                "ModalStudyConfig num_modes must be within [1, 20].",
+                details={"num_modes": self.num_modes},
+            )
+        if self.mass_formulation not in {"lumped", "consistent"}:
+            raise DomainValidationError(
+                "ModalStudyConfig mass_formulation must be 'lumped' or 'consistent'.",
+                details={"mass_formulation": self.mass_formulation},
+            )
+
+
+@dataclass(frozen=True)
+class BucklingStudyConfig:
+    """Configuration for 3D linear Euler buckling eigenvalue analysis."""
+
+    fem_config: FemStudyConfig
+    num_modes: int = 4
+    load_case_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.num_modes <= 12):
+            raise DomainValidationError(
+                "BucklingStudyConfig num_modes must be within [1, 12].",
+                details={"num_modes": self.num_modes},
+            )
+        if self.load_case_id is not None:
+            known = {lc.id for lc in self.fem_config.load_cases}
+            if self.load_case_id not in known:
+                raise DomainValidationError(
+                    f"BucklingStudyConfig load_case_id '{self.load_case_id}' not found."
                 )
